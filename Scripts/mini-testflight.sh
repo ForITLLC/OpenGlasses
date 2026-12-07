@@ -243,11 +243,12 @@ step xcodegen xcodegen generate
 # Resolve both package manifests on the native builder. Keep the exact locks as job evidence
 # before tests or signing can fail and before the launcher cleans the generated project.
 step swiftpm-resolve xcrun swift package --scratch-path build/spm-package resolve
-cp Package.resolved "$OUT/swiftpm-Package.resolved.log"
+step swiftpm-lock cp Package.resolved "$OUT/swiftpm-Package.resolved.log"
 step xcode-resolve xcodebuild -resolvePackageDependencies -project OpenGlasses.xcodeproj \
   -scheme OpenGlasses -clonedSourcePackagesDirPath build/spm -scmProvider system
-cp OpenGlasses.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved \
-  "$OUT/xcode-Package.resolved.log"
+XCODE_LOCK=OpenGlasses.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+step xcode-lock cp "$XCODE_LOCK" "$OUT/xcode-Package.resolved.log"
+step resolved-locks git diff --exit-code HEAD -- Package.resolved "$XCODE_LOCK"
 
 # The route makes the lane's iPhone if it has none (and primes it, so its first boot is not paid here), takes the boot
 # slot, boots it and waits for bootstatus, each under its own time limit, and prints the UDID last.
