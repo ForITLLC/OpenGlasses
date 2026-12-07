@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import CoreLocation
 
@@ -10,10 +11,14 @@ class LocationService: NSObject, ObservableObject {
     @Published var isAuthorized: Bool = false
 
     private let locationManager = CLLocationManager()
+    private var trackingRequested = false
     // private let geocoder = CLGeocoder() // Deprecated in iOS 26
 
     override init() {
         super.init()
+        #if DEBUG
+        guard !OpenGlassesScreenshotFixture.suppressesExternalEffects else { return }
+        #endif
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
         locationManager.distanceFilter = 100  // Update every 100m
@@ -21,6 +26,10 @@ class LocationService: NSObject, ObservableObject {
 
     /// Request location permissions and start updates
     func startTracking() {
+        #if DEBUG
+        guard !OpenGlassesScreenshotFixture.suppressesExternalEffects else { return }
+        #endif
+        trackingRequested = true
         let status = locationManager.authorizationStatus
         switch status {
         case .notDetermined:
@@ -34,6 +43,13 @@ class LocationService: NSObject, ObservableObject {
         @unknown default:
             break
         }
+    }
+
+    func stopTracking() {
+        trackingRequested = false
+        locationManager.stopUpdatingLocation()
+        currentLocation = nil
+        currentPlacemark = nil
     }
 
     /// Returns a human-readable location string for LLM context
@@ -87,6 +103,7 @@ extension LocationService: CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last else { return }
         Task { @MainActor in
+            guard self.trackingRequested else { return }
             self.currentLocation = location
             self.reverseGeocode(location)
         }
@@ -94,11 +111,14 @@ extension LocationService: CLLocationManagerDelegate {
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         Task { @MainActor in
+            #if DEBUG
+            guard !OpenGlassesScreenshotFixture.suppressesExternalEffects else { return }
+            #endif
             let status = manager.authorizationStatus
             switch status {
             case .authorizedWhenInUse, .authorizedAlways:
                 self.isAuthorized = true
-                manager.startUpdatingLocation()
+                if self.trackingRequested { manager.startUpdatingLocation() }
                 print("📍 Location authorized")
             case .denied, .restricted:
                 self.isAuthorized = false

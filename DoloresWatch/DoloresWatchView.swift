@@ -15,9 +15,12 @@ struct DoloresWatchView: View {
                     .frame(width: 40, height: 40)
                     .clipShape(Circle())
 
-                Text("Bernard")
-                    .font(.headline)
-                    .foregroundColor(Color(red: 0.56, green: 0.86, blue: 0.94))
+                HStack(spacing: 6) {
+                    ForITMark(size: 20, surface: .dark)
+                    Text("Bernard")
+                        .font(.headline)
+                        .foregroundColor(Color(red: 0.56, green: 0.86, blue: 0.94))
+                }
 
                 // Last response
                 Text(lastResponse)
@@ -25,7 +28,7 @@ struct DoloresWatchView: View {
                     .foregroundColor(Color(red: 0.88, green: 0.94, blue: 0.95))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
-                    .background(Color(red: 0.08, green: 0.18, blue: 0.26).opacity(0.8))
+                    .background(Color.black)
                     .cornerRadius(8)
 
                 if isProcessing {
@@ -48,7 +51,7 @@ struct DoloresWatchView: View {
             }
             .padding(.horizontal, 4)
         }
-        .background(Color(red: 0.04, green: 0.10, blue: 0.15))
+        .background(Color.black)
     }
 
     func quickButton(icon: String, label: String, action: @escaping () async -> Void) -> some View {
@@ -61,13 +64,8 @@ struct DoloresWatchView: View {
                 Text(label)
                     .font(.system(size: 9))
             }
-            .foregroundColor(Color(red: 0.56, green: 0.86, blue: 0.94))
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .background(Color(red: 0.08, green: 0.18, blue: 0.26).opacity(0.6))
-            .cornerRadius(8)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.forITTile())
     }
 
     func sendCommand(_ text: String) async {

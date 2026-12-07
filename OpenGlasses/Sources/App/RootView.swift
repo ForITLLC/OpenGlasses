@@ -1,15 +1,32 @@
 import SwiftUI
+import ForITCommon
 
 struct RootView: View {
+    @EnvironmentObject private var appState: AppState
     @State private var showLaunchScreen = true
-    @State private var needsOnboarding = Config.doloresAPIKey.isEmpty
+    @ObservedObject private var account = AppAccount.shared
 
     var body: some View {
+        Group {
+            #if DEBUG
+            if let scene = OpenGlassesScreenshotFixture.scene {
+                fixtureContent(scene)
+                    .onAppear { OpenGlassesScreenshotFixture.prepare(appState) }
+            } else {
+                liveContent
+            }
+            #else
+            liveContent
+            #endif
+        }
+        .forITScreenBackground()
+        .forITScreenHarness()
+    }
+
+    private var liveContent: some View {
         ZStack {
-            if needsOnboarding {
-                OnboardingView(onComplete: {
-                    withAnimation { needsOnboarding = false }
-                })
+            if !account.signedIn {
+                OnboardingView(onComplete: {})
             } else {
                 MainView()
             }
@@ -28,61 +45,36 @@ struct RootView: View {
             }
         }
     }
+
+    #if DEBUG
+    @ViewBuilder
+    private func fixtureContent(_ scene: OpenGlassesScreenshotFixture.Scene) -> some View {
+        switch scene {
+        case .gate:
+            OnboardingView(onComplete: {})
+        case .home, .detail, .settings:
+            MainView()
+        case .launch:
+            LaunchScreen()
+        }
+    }
+    #endif
 }
 
-/// First-launch onboarding — just API key
+/// The shared native Central Auth gate.
+@MainActor
 struct OnboardingView: View {
     let onComplete: () -> Void
-    @State private var apiKey = ""
+    @ObservedObject private var account = AppAccount.shared
+    @State private var windowSource = AuthWindowReader.WindowSource()
 
     var body: some View {
-        ZStack {
-            Color(hex: "0A1A26").ignoresSafeArea()
-
-            VStack(spacing: 32) {
-                Spacer()
-
-                Image("DoloresAvatar")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 80, height: 80)
-                    .clipShape(Circle())
-
-                Text("Welcome to ForIT Glasses")
-                    .font(.title2.bold())
-                    .foregroundColor(.white)
-
-                Text("Ask Bernard in Teams for your API key.")
-                    .font(.body)
-                    .foregroundColor(Color(hex: "8EDCEF").opacity(0.7))
-                    .multilineTextAlignment(.center)
-
-                TextField("Bernard API Key", text: $apiKey)
-                    .autocapitalization(.none)
-                    .autocorrectionDisabled()
-                    .textFieldStyle(.roundedBorder)
-                    .padding(.horizontal, 40)
-
-                Button {
-                    let trimmed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !trimmed.isEmpty else { return }
-                    Config.setAPIKey(trimmed)
-                    onComplete()
-                } label: {
-                    Text("Continue")
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Color(hex: "8EDCEF"))
-                        .cornerRadius(14)
-                }
-                .padding(.horizontal, 40)
-                .disabled(apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                Spacer()
-                Spacer()
-            }
+        ForITCentralAuthSignInGate(signIn: account.signIn,
+                        subtitle: "Sign in to talk to Bernard on your glasses.",
+                        error: account.problem, isBusy: account.isSigningIn) {
+            account.signInAccount(from: windowSource.window)
         }
+        .background(AuthWindowReader(source: windowSource))
+        .onChange(of: account.signedIn) { _, signedIn in if signedIn { onComplete() } }
     }
 }

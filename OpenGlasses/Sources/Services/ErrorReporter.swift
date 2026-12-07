@@ -6,7 +6,6 @@ class ErrorReporter {
     static let shared = ErrorReporter()
     
     private let endpoint = Config.doloresBaseURL.replacingOccurrences(of: "/voice", with: "/log")
-    private let apiKey = Config.doloresAPIKey
 
     /// True when running inside an XCTest bundle. Test runs exercise failure paths
     /// deliberately (see WearablesRuntimeGuardTests), and those synthetic errors must
@@ -37,12 +36,18 @@ class ErrorReporter {
 
     /// Report an error to the server. Non-blocking.
     func report(_ message: String, source: String = "app", level: String = "error", extra: [String: String] = [:]) {
+        #if DEBUG
+        // Simulator fixture startup also constructs inert camera services.
+        guard !OpenGlassesScreenshotFixture.isActive else { return }
+        #endif
         guard !Self.isRunningTests else {
             captureLock.lock()
             capturedUnderTest.append("[\(level)] \(source): \(message)")
             captureLock.unlock()
             return
         }
+        let apiKey = Config.doloresAPIKey
+        guard !apiKey.isEmpty else { return }
         var body: [String: Any] = [
             "source": "dolores-ios",
             "component": source,

@@ -1,15 +1,18 @@
+import ForITCommon
 import SwiftUI
 
 /// Primary interaction view — Dolores-branded with ForIT colors.
 /// Layout (top to bottom):
-///   1. Mic + Camera status pills (top corners)
-///   2. Dolores avatar + ForIT logo + quick actions (TRUE CENTER)
-///   3. Transcript overlay (above mic button)
-///   4. Mic button (bottom center)
+///   1. Shared profile panel, title and listening power in the navigation bar
+///   2. Mic + Camera status pills
+///   3. Dolores avatar + ForIT logo + quick actions (TRUE CENTER)
+///   4. Transcript overlay (above mic button)
+///   5. Mic button (bottom center)
 struct MainView: View {
     @EnvironmentObject var appState: AppState
+    @ObservedObject private var feedbackAccount = AppAccount.shared
 
-    // 5 quick actions arranged in a circle around the avatar
+    // Six quick actions arranged around the avatar.
     // Quick actions — voice-first starting prompts around the ring
     private let quickActions: [(icon: String, label: String, action: QuickActionType)] = [
         ("calendar", "Meetings", .prompt("Give me a summary of my meetings today")),
@@ -27,115 +30,114 @@ struct MainView: View {
     }
 
     var body: some View {
-        ZStack {
-            // ForIT dark background gradient
-            LinearGradient(
-                colors: [Color(hex: "0A1A26"), Color(hex: "142F43")],
-                startPoint: .top,
-                endPoint: .bottom
-            ).ignoresSafeArea()
+        NavigationStack {
+            GeometryReader { geometry in
+                ScrollView(.vertical) {
+                    // Main content stack
+                    VStack(spacing: 0) {
+                        // Device status stays below the shared navigation bar.
+                        ConnectionBanner()
+                            .padding(.top, 4)
+                            .padding(.horizontal, 8)
 
-            // Main content stack
-            VStack(spacing: 0) {
-                // Top: Connection banner + power button
-                HStack {
-                    ConnectionBanner()
-                    Spacer()
-                    Button {
-                        appState.setListeningEnabled(!appState.listeningEnabled)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(appState.listeningEnabled ? Color.green : Color.red.opacity(0.6))
-                                .frame(width: 8, height: 8)
-                            Text(appState.listeningEnabled ? "ON" : "OFF")
-                                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                .foregroundColor(appState.listeningEnabled ? Color(hex: "8EDCEF") : Color(hex: "E1EFF3").opacity(0.4))
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12)
-                                .fill(Color(hex: "142F43").opacity(0.8))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .stroke(appState.listeningEnabled ? Color.green.opacity(0.3) : Color.red.opacity(0.3), lineWidth: 1)
-                                )
-                        )
-                    }
-                }
-                .padding(.top, 4)
-                .padding(.horizontal, 8)
+                        Spacer()
 
-                Spacer()
+                        // CENTER: Dolores avatar + ForIT logo + quick action ring
+                        ZStack {
+                            StatusIndicator()
 
-                // CENTER: Dolores avatar + ForIT logo + quick action ring
-                ZStack {
-                    StatusIndicator()
-
-                    // Quick action ring — hidden during processing/listening
-                    // Ring is 340pt wide to push icons further from avatar
-                    if !appState.isProcessing && !appState.isListening {
-                        RadialLayout() {
-                            ForEach(Array(quickActions.enumerated()), id: \.offset) { _, action in
-                                quickActionButton(icon: action.icon, label: action.label) {
-                                    switch action.action {
-                                    case .prompt(let text):
-                                        await appState.handleTranscription(text)
-                                    case .photo:
-                                        await appState.capturePhotoFromGlasses()
-                                    case .photoThen(let prompt):
-                                        await appState.capturePhotoAndSend(prompt: prompt)
-                                    }
-                                }
+                            // Quick action ring — hidden during processing/listening
+                            // Ring is 340pt wide to push icons further from avatar
+                            if !appState.isProcessing && !appState.isListening {
+                                ForITRadialActions(actions: sharedQuickActions, on: .navy)
+                                .transition(.opacity.combined(with: .scale))
                             }
                         }
-                        .frame(width: 340, height: 340)
-                        .transition(.opacity.combined(with: .scale))
+                        .animation(.easeInOut(duration: 0.2), value: appState.isProcessing)
+                        .animation(.easeInOut(duration: 0.2), value: appState.isListening)
+
+                        Spacer()
+
+                        // Transcript cards floating above the mic button
+                        TranscriptOverlay()
+                            .padding(.bottom, 8)
+
+                        // Bottom: single mic button
+                        BottomControlBar()
+                            .padding(.bottom, 8)
+                    }
+                    // Keep portrait centering; shorter viewports can scroll the full content.
+                    .frame(minHeight: geometry.size.height)
+                    #if DEBUG
+                    .allowsHitTesting(!OpenGlassesScreenshotFixture.isActive)
+                    #endif
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
+                .forITScreenBackground()
+                .navigationTitle("ForIT Glasses")
+                .forITInlineTitle()
+                .forITProfileMenu(
+                    account: feedbackAccount.profileAccount,
+                    isSettingsPresented: $appState.showSettings,
+                    items: {
+                        if !feedbackAccount.feedbackSignedIn {
+                            Button {
+                                feedbackAccount.askingSignIn = true
+                            } label: {
+                                Label("Send feedback", systemImage: "exclamationmark.bubble")
+                            }
+                        }
+                    }, settings: {
+                        SettingsView()
+                            .environmentObject(appState)
+                    })
+                // Signed-out feedback follows the existing ForIT sign-in flow.
+                .environment(\.forITFeedback, feedbackAccount.feedbackSignedIn ? feedbackAccount.center : nil)
+                .feedbackDialogs(isEnabled: !appState.showSettings)
+                .toolbar {
+                    ToolbarItem(placement: .forITBarTrailing) {
+                        powerButton
                     }
                 }
-                .animation(.easeInOut(duration: 0.2), value: appState.isProcessing)
-                .animation(.easeInOut(duration: 0.2), value: appState.isListening)
-
-                Spacer()
-
-                // Transcript cards floating above the mic button
-                TranscriptOverlay()
-                    .padding(.bottom, 8)
-
-                // Bottom: single mic button
-                BottomControlBar()
-                    .padding(.bottom, 8)
-            }
         }
         .preferredColorScheme(.dark)
     }
 
-    // MARK: - Quick Action Button
-
-    func quickActionButton(icon: String, label: String, action: @escaping () async -> Void) -> some View {
+    private var powerButton: some View {
         Button {
-            Task { await action() }
+            #if DEBUG
+            guard !OpenGlassesScreenshotFixture.isActive else { return }
+            #endif
+            appState.setListeningEnabled(!appState.listeningEnabled)
         } label: {
-            VStack(spacing: 3) {
-                ZStack {
-                    Circle()
-                        .fill(Color(hex: "142F43").opacity(0.8))
-                        .frame(width: 44, height: 44)
-                        .overlay(
-                            Circle().stroke(Color(hex: "8EDCEF").opacity(0.25), lineWidth: 1)
-                        )
-                    Image(systemName: icon)
-                        .font(.system(size: 17))
-                        .foregroundColor(Color(hex: "8EDCEF"))
-                }
-                Text(label)
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundColor(Color(hex: "E1EFF3").opacity(0.7))
+            Image(systemName: "power")
+        }
+        .buttonStyle(.forITToolbar(isSelected: appState.listeningEnabled))
+        .accessibilityLabel(appState.listeningEnabled ? "Turn listening off" : "Turn listening on")
+        .accessibilityValue(appState.listeningEnabled ? "On" : "Off")
+    }
+
+    // The shared component owns rendering and placement; the app owns action data.
+    private var sharedQuickActions: [ForITRadialAction] {
+        quickActions.map { item in
+            ForITRadialAction(systemImage: item.icon, label: item.label) {
+                await performQuickAction(item.action)
             }
         }
-        .buttonStyle(.plain)
     }
+
+    private func performQuickAction(_ action: QuickActionType) async {
+        switch action {
+        case .prompt(let text):
+            await appState.handleTranscription(text)
+        case .photo:
+            await appState.capturePhotoFromGlasses()
+        case .photoThen(let prompt):
+            await appState.capturePhotoAndSend(prompt: prompt)
+        }
+    }
+
 }
 
 // MARK: - Color hex extension
