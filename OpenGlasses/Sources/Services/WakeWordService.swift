@@ -477,7 +477,12 @@ class WakeWordService: NSObject, ObservableObject {
         }
     }
 
-    /// Called only after an explicit microphone action or a Meta invocation.
+    var hasRecordingPermissions: Bool {
+        AVAudioApplication.shared.recordPermission == .granted &&
+            SFSpeechRecognizer.authorizationStatus() == .authorized
+    }
+
+    /// Called only after an explicit start and while the app can present permissions.
     func requestPermissions() async -> Bool {
         let micPermission = await AVAudioApplication.requestRecordPermission()
         guard micPermission else { return false }

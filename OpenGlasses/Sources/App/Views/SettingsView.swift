@@ -1,3 +1,4 @@
+import AppIntents
 import ForITCommon
 import SwiftUI
 
@@ -87,7 +88,6 @@ struct SettingsView: View {
                 Text("Response Speed")
             }
 
-            // Listening Master Switch
             Section {
                 Toggle(isOn: Binding(
                     get: { appState.listeningEnabled },
@@ -95,12 +95,25 @@ struct SettingsView: View {
                 )) {
                     HStack {
                         Image(systemName: appState.listeningEnabled ? "ear.fill" : "ear.badge.waveform")
-                        Text("Allow Meta voice launch")
+                        Text("Allow Bernard to start")
                     }
                 }
                 .toggleStyle(.forITToggle(on: .navy))
+                ShortcutsLink()
+                if let start = appState.lastStart, !isScreenshot {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Last start")
+                        Text("\(start.route.title) · \(start.date.formatted(date: .abbreviated, time: .shortened))")
+                            .foregroundStyle(.secondary)
+                        Text(start.failure?.localizedDescription ?? "Microphone started")
+                            .foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            } header: {
+                Text("Start Bernard")
             } footer: {
-                Text("Say “Hey Meta, start Bernard.” Requires Meta beta setup.")
+                Text("Off blocks every start, including the mic button. Name a shortcut “Bernard” to say “Siri, Bernard,” or choose it in Settings > Action Button. “Hey Meta, start Bernard” needs Meta beta setup.")
                     .foregroundColor(Color(hex: "E1EFF3").opacity(0.4))
             }
 

@@ -40,20 +40,11 @@ struct GlassesActivityWidget: Widget {
 
                     Spacer()
 
-                    // Right: Disable button + status icon
-                    HStack(spacing: 8) {
-                        Button(intent: DisableListeningIntent()) {
-                            Label("Disable listening", systemImage: "power")
-                                .font(.system(size: 14))
-                        }
-                        .buttonStyle(.forITIcon(palette: ForITControlPalette(
-                            fill: .cyan, ink: .black, outline: .black)))
-
-                        Image(systemName: statusIconName(state: context.state))
-                            .font(.system(size: 20))
-                            .foregroundStyle(statusColor(state: context.state))
-                    }
+                    Image(systemName: statusIconName(state: context.state))
+                        .font(.system(size: 20))
+                        .foregroundStyle(statusColor(state: context.state))
                 }
+                activationButtons
             }
             .padding(16)
             .activityBackgroundTint(Color.cyan)
@@ -87,6 +78,7 @@ struct GlassesActivityWidget: Widget {
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
                         }
+                        activationButtons
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -101,6 +93,33 @@ struct GlassesActivityWidget: Widget {
                     .foregroundStyle(statusColor(state: context.state))
             }
         }
+    }
+
+    private var activationButtons: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                talkButton
+                disableButton
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                talkButton
+                disableButton
+            }
+        }
+    }
+
+    private var talkButton: some View {
+        Button(intent: TalkToBernardFromActivityIntent()) {
+            Label("Talk to Bernard", systemImage: "mic.fill")
+        }
+        .buttonStyle(.forITIcon(palette: ForITControlPalette(fill: .cyan, ink: .black, outline: .black)))
+    }
+
+    private var disableButton: some View {
+        Button(intent: DisableListeningIntent()) {
+            Label("Disable listening", systemImage: "power")
+        }
+        .buttonStyle(.forITIcon(palette: ForITControlPalette(fill: .cyan, ink: .black, outline: .black)))
     }
 
     private func statusIconName(state: GlassesActivityAttributes.ContentState) -> String {

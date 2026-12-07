@@ -1,23 +1,16 @@
 import AppIntents
 
-struct ActivateDoloresIntent: AppIntent {
+struct ActivateDoloresIntent: AudioRecordingIntent, ForegroundContinuableIntent {
     static var title: LocalizedStringResource = "Talk to Bernard"
     static var description = IntentDescription("Start listening for voice commands")
 
     static var isDiscoverable: Bool { true }
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        guard let appState = AppStateProvider.shared else {
-            throw IntentError.appNotRunning
-        }
-
-        if appState.isListening {
-            appState.speechService.stopSpeaking()
-        } else {
-            await appState.handleWakeWordDetected()
-        }
-
+        try await startBernard(from: .shortcut)
         return .result()
     }
 
@@ -30,9 +23,37 @@ struct ActivateDoloresIntent: AppIntent {
     }
 }
 
+struct TalkToBernardFromActivityIntent: AudioRecordingIntent, LiveActivityIntent, ForegroundContinuableIntent {
+    static var title: LocalizedStringResource = "Talk to Bernard"
+    static var isDiscoverable: Bool { false }
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        try await startBernard(from: .lockScreen)
+        return .result()
+    }
+}
+
+private extension ForegroundContinuableIntent {
+    @MainActor
+    func startBernard(from route: BernardStartRoute) async throws {
+        let failure = await AppStateProvider.resolve().startBernard(from: route) { failure in
+            let dialog = IntentDialog(stringLiteral: failure.localizedDescription)
+            if #available(iOS 26.0, *) {
+                try await continueInForeground(dialog, alwaysConfirm: false)
+            } else {
+                try await requestToContinueInForeground(dialog)
+            }
+        }
+        if let failure { throw failure }
+    }
+}
+
 struct EnableListeningIntent: AppIntent {
     static var title: LocalizedStringResource = "Turn On Bernard"
-    static var description = IntentDescription("Allow Meta voice launch")
+    static var description = IntentDescription("Allow Bernard to start listening")
 
     static var isDiscoverable: Bool { true }
 
@@ -41,17 +62,17 @@ struct EnableListeningIntent: AppIntent {
         guard let appState = AppStateProvider.shared else {
             // App not running — just set the flag so it starts on next launch
             Config.setListeningEnabled(true)
-            return .result(value: "Meta voice launch will be enabled when you open the app.")
+            return .result(value: "Bernard will be allowed to start when you open the app.")
         }
 
         appState.setListeningEnabled(true)
-        return .result(value: "Meta voice launch is enabled.")
+        return .result(value: "Bernard is allowed to start.")
     }
 }
 
 struct DisableListeningAppIntent: AppIntent {
     static var title: LocalizedStringResource = "Turn Off Bernard"
-    static var description = IntentDescription("Disable Meta voice launch and end Live Activity")
+    static var description = IntentDescription("Disable Bernard activation and end the Live Activity")
 
     static var isDiscoverable: Bool { true }
 

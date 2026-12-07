@@ -54,9 +54,10 @@ class ErrorReporter {
             "level": level,
             "message": message,
             "timestamp": ISO8601DateFormatter().string(from: Date()),
-            "device": UIDevice.current.name,
-            "appVersion": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
+            "appVersion": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown",
+            "appBuild": Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "unknown"
         ]
+        if source != "activation" { body["device"] = UIDevice.current.name }
         if !extra.isEmpty { body["extra"] = extra }
         
         guard let url = URL(string: endpoint) else { return }

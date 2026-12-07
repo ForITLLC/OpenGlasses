@@ -100,6 +100,8 @@ targets:
       properties:
         CFBundleName: "ForIT Glasses"
         CFBundleDisplayName: "ForIT Glasses"
+        INAlternativeAppNames:
+          - INAlternativeAppName: "Bernard"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
