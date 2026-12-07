@@ -67,6 +67,7 @@ final class OpenGlassesVisualProofTests: XCTestCase {
             let app = launch(scene: .settings, appearance: .dark, size: size)
             defer { app.terminate() }
             try requireForegroundWindow(app)
+            try requireExists(app.navigationBars["Settings"], description: "fixture Settings sheet")
             let receipt = app.descendants(matching: .any)["bernard.start.last"]
             for _ in 0..<6 where !receipt.isHittable {
                 app.swipeUp()

@@ -73,9 +73,8 @@ class TextToSpeechService: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         if let audioData = serverAudio {
             print("[TTS] Using server-provided audio (\(audioData.count) bytes)")
             do {
-                try await playAudioData(audioData)
+                try await playEngineReply(audioData, effectiveVoiceID: confirmedVoiceID)
                 guard playbackGeneration == generation else { return }
-                lastPlayedEngineVoiceID = confirmedVoiceID
                 isSpeaking = false
                 print("[TTS] Finished speaking (server audio)")
                 return
@@ -388,6 +387,22 @@ class TextToSpeechService: NSObject, ObservableObject, AVSpeechSynthesizerDelega
             }
         }
         guard played else { throw TTSError.audioPlaybackFailed }
+    }
+
+    func playEngineReply(
+        _ data: Data,
+        effectiveVoiceID: String?,
+        playback: (@MainActor (Data) async throws -> Void)? = nil
+    ) async throws {
+        lastPlayedEngineVoiceID = nil
+        let generation = playbackGeneration
+        if let playback {
+            try await playback(data)
+        } else {
+            try await playAudioData(data)
+        }
+        guard generation == playbackGeneration, !Task.isCancelled else { throw CancellationError() }
+        lastPlayedEngineVoiceID = effectiveVoiceID
     }
 
     // MARK: - iOS Fallback TTS

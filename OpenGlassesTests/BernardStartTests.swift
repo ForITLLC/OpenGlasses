@@ -55,6 +55,28 @@ final class BernardStartTests: XCTestCase {
         XCTAssertEqual(firstResult, .cancelled)
     }
 
+    func testCallerCancellationDoesNotBlockReplacement() async {
+        let arbiter = BernardStartArbiter()
+        let entered = expectation(description: "start awaits permission")
+        var permit: CheckedContinuation<Void, Never>?
+        let first = Task {
+            await arbiter.run {
+                await withCheckedContinuation { continuation in
+                    permit = continuation
+                    entered.fulfill()
+                }
+                return Task.isCancelled ? .cancelled : nil
+            }
+        }
+        await fulfillment(of: [entered], timeout: 2)
+        first.cancel()
+        let replacement = await arbiter.run { .permissions }
+        XCTAssertEqual(replacement, .permissions)
+        permit?.resume()
+        let firstResult = await first.value
+        XCTAssertEqual(firstResult, .cancelled)
+    }
+
     func testDeclinedForegroundPreservesBackgroundFailure() async {
         let result = await BernardStartFailure.protectedData.resumeInForeground(
             isCurrent: { true },
@@ -104,5 +126,58 @@ final class BernardStartTests: XCTestCase {
         XCTAssertEqual(body["extra"] as? [String: String], allowed)
         XCTAssertNotNil(body["appBuild"])
         XCTAssertNil(body["device"])
+    }
+
+    func testDisabledAppStartRecordsFailureWithoutMicAndSignOutClearsIt() async {
+        let saved = BernardStartReceipt.load()
+        defer { BernardStartReceipt.save(saved) }
+        let app = AppState()
+        app.listeningEnabled = false
+        let failure = await app.startBernard(from: .shortcut)
+        XCTAssertEqual(failure, .disabled)
+        XCTAssertFalse(app.transcriptionService.isRecording)
+        XCTAssertFalse(app.isListening)
+        XCTAssertEqual(app.lastStart?.failure, .disabled)
+        app.suspendForSignOut()
+        XCTAssertNil(app.lastStart)
+        XCTAssertNil(BernardStartReceipt.load())
+    }
+
+    func testAlreadyRecordingDoesNotOverwriteStartReceipt() async {
+        let saved = BernardStartReceipt.load()
+        defer { BernardStartReceipt.save(saved) }
+        let receipt = BernardStartReceipt(route: .mic, date: Date(), failure: nil)
+        BernardStartReceipt.save(receipt)
+        let app = AppState()
+        app.transcriptionService.isRecording = true
+        let result = await app.startBernard(from: .shortcut)
+        XCTAssertNil(result)
+        XCTAssertTrue(app.transcriptionService.isRecording)
+        XCTAssertEqual(app.lastStart?.route, .mic)
+        XCTAssertEqual(BernardStartReceipt.load()?.date, receipt.date)
+        app.transcriptionService.isRecording = false
+    }
+
+    func testEngineVoiceIsConfirmedOnlyAfterUninterruptedPlayback() async throws {
+        let service = TextToSpeechService()
+        let data = Data("fixture".utf8)
+        try await service.playEngineReply(data, effectiveVoiceID: "voice-a") { _ in
+            XCTAssertNil(service.lastPlayedEngineVoiceID)
+        }
+        XCTAssertEqual(service.lastPlayedEngineVoiceID, "voice-a")
+        do {
+            try await service.playEngineReply(data, effectiveVoiceID: "voice-b") { _ in
+                throw TTSError.audioPlaybackFailed
+            }
+            XCTFail("Failed decoding must not count as playback")
+        } catch TTSError.audioPlaybackFailed {}
+        XCTAssertNil(service.lastPlayedEngineVoiceID)
+        do {
+            try await service.playEngineReply(data, effectiveVoiceID: "voice-c") { _ in
+                service.stopSpeaking()
+            }
+            XCTFail("Interrupted playback must not count")
+        } catch is CancellationError {}
+        XCTAssertNil(service.lastPlayedEngineVoiceID)
     }
 }

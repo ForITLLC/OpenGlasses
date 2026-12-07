@@ -16,6 +16,7 @@ struct DisableListeningIntent: LiveActivityIntent {
     static func disable() async {
         if let appState = AppStateProvider.shared {
             appState.setListeningEnabled(false)
+            await appState.liveActivity.waitForEnd()
         } else {
             Config.setListeningEnabled(false)
             await LiveActivityManager.endPersistedActivities()

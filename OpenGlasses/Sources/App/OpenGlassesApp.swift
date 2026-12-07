@@ -602,6 +602,7 @@ class AppState: ObservableObject {
 
     func stopSpeakingAndResume() {
         guard listeningEnabled else { return }
+        finishStart(stage: "interrupted")
         print("[MIC] stopSpeakingAndResume called. inConversation=\(inConversation) isListening=\(isListening)")
         // Stopping speech resumes its awaiting reply task. Retire that task
         // before it can tear down the engine now used for follow-up recording.
@@ -836,6 +837,7 @@ class AppState: ObservableObject {
         VoiceCommandRouter.reportWarnings(decision)
 
         if decision.command == .stop {
+            finishStart(stage: "interrupted")
             print("Voice command: stop")
             speechService.stopSpeaking()
             if inConversation {

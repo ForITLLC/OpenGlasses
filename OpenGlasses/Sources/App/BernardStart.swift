@@ -59,7 +59,7 @@ final class BernardStartArbiter {
     private var running: (id: UUID, task: Task<BernardStartFailure?, Never>)?
 
     func run(_ operation: @escaping @MainActor () async -> BernardStartFailure?) async -> BernardStartFailure? {
-        if let running { return await running.task.value }
+        if let running, !running.task.isCancelled { return await running.task.value }
         let id = UUID()
         let task = Task { await operation() }
         running = (id, task)

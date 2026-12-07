@@ -7,6 +7,7 @@ import Foundation
 class LiveActivityManager {
     private var currentActivity: Activity<GlassesActivityAttributes>?
     private var endingIDs: Set<String> = []
+    private var retirement: Task<Void, Never>?
 
     /// Start a Live Activity (if not already running)
     func start(glassesName: String = "Ray-Ban Meta", isConnected: Bool) {
@@ -77,13 +78,20 @@ class LiveActivityManager {
 
     /// End the Live Activity — kills current AND any stale activities
     func end() {
-        let activeActivities = Activity<GlassesActivityAttributes>.activities
-        endingIDs.formUnion(activeActivities.map(\.id))
+        let activeActivities = Activity<GlassesActivityAttributes>.activities.filter { !endingIDs.contains($0.id) }
         currentActivity = nil
-        Task {
+        guard !activeActivities.isEmpty else { return }
+        endingIDs.formUnion(activeActivities.map(\.id))
+        let previous = retirement
+        retirement = Task {
+            await previous?.value
             await Self.end(activeActivities)
             endingIDs.subtract(activeActivities.map(\.id))
         }
+    }
+
+    func waitForEnd() async {
+        await retirement?.value
     }
 
     static func endPersistedActivities() async {
