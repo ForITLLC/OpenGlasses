@@ -240,6 +240,15 @@ fi
 # --- 2. project and unit tests (CI-1: a red test stops the run here) ----------------------------------------------
 step xcodegen xcodegen generate
 
+# Resolve both package manifests on the native builder. Keep the exact locks as job evidence
+# before tests or signing can fail and before the launcher cleans the generated project.
+step swiftpm-resolve xcrun swift package --scratch-path build/spm-package resolve
+cp Package.resolved "$OUT/swiftpm-Package.resolved.log"
+step xcode-resolve xcodebuild -resolvePackageDependencies -project OpenGlasses.xcodeproj \
+  -scheme OpenGlasses -clonedSourcePackagesDirPath build/spm -scmProvider system
+cp OpenGlasses.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved \
+  "$OUT/xcode-Package.resolved.log"
+
 # The route makes the lane's iPhone if it has none (and primes it, so its first boot is not paid here), takes the boot
 # slot, boots it and waits for bootstatus, each under its own time limit, and prints the UDID last.
 SIM_BOOTED=1  # from here the cleanup shuts the lane's simulator down; the route says so if it never booted
