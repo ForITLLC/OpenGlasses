@@ -1,6 +1,6 @@
 import AppIntents
 
-struct ActivateDoloresIntent: AudioRecordingIntent, ForegroundContinuableIntent {
+struct ActivateDoloresIntent: AudioRecordingIntent, LiveActivityIntent, ForegroundContinuableIntent {
     static var title: LocalizedStringResource = "Talk to Bernard"
     static var description = IntentDescription("Start listening for voice commands")
 
