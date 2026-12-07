@@ -15,9 +15,9 @@ import subprocess
 import sys
 
 REPOSITORY = "https://github.com/ForITLLC/for-iCommon.git"
-VERSION = "0.32.1"
-REVISION = "970255ddd540fc1a6a5876aff6d7cdfac11b67df"
-TAG_OBJECT = "7a4667f84610f096641a4cb6809d609ca91f0728"
+VERSION = "0.33.4"
+REVISION = "7ff22d6a10bb250d843e8e2ca69691eab72a72bf"
+TAG_OBJECT = "daff24737b0567db19777b8d66b6e7f5cee263ee"
 EXPORTERS = {
     "Mark": ("Scripts/brand-export.py", "083db68e0e7f37ae1cc1394146e177fa7d42162d1b7f3b11005c436f23fc3701", "manifest.json",
              {"ForITMark.swift", "ForITMarkBridgePalette.swift", "forit-hex.png"}),

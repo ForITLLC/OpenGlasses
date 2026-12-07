@@ -81,6 +81,9 @@ if repository not in {"OpenGlasses", "for-iCommon"}:
 canonical = "https://github.com/ForITLLC/" + repository + ".git"
 allowed = {canonical, canonical[:-4], "git@github.com:ForITLLC/" + repository + ".git",
            "ssh://git@github.com/ForITLLC/" + repository + ".git"}
+if repository == "OpenGlasses":
+    # The managed Apple launcher fetches this exact project from Forgejo.
+    allowed.add("forgejo:ForIT/OpenGlasses.git")
 try:
     raw = subprocess.check_output(["git", "-C", root, "config", "--local", "--null",
                                    "--get-all", "remote.origin.url"], stderr=subprocess.DEVNULL)
@@ -146,9 +149,9 @@ LANE_SIM=("$CI_SIM/ci-sim-lane.sh" --lane OpenGlasses)  # this lane's simulator,
 MINI_GATE=/Users/Shared/forit-gate/mini-gate.sh
 ASC_PROVISION=build/spm/checkouts/for-iCommon/Scripts/asc/asc_provision.py  # ForITCommon's, resolved by the tests
 COMMON_REPOSITORY=https://github.com/ForITLLC/for-iCommon.git
-COMMON_VERSION=0.32.1
-COMMON_REVISION=970255ddd540fc1a6a5876aff6d7cdfac11b67df
-COMMON_TAG_OBJECT=7a4667f84610f096641a4cb6809d609ca91f0728
+COMMON_VERSION=0.33.4
+COMMON_REVISION=7ff22d6a10bb250d843e8e2ca69691eab72a72bf
+COMMON_TAG_OBJECT=daff24737b0567db19777b8d66b6e7f5cee263ee
 COMMON_JOB_TEMP=""
 PACKAGE_RESOLUTION=OpenGlasses.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 OUT=build/testflight-$(date -u +%Y%m%dT%H%M%SZ)
@@ -786,6 +789,8 @@ fi
 step common-source prepare_common_source
 step xcodegen xcodegen generate
 # Resolve the current checkout genuinely; no old capture receipt supplies package pins.
+step swiftpm-resolve xcrun swift package --scratch-path build/spm-package resolve
+step swiftpm-lock cp Package.resolved "$OUT/swiftpm-Package.resolved.log"
 step resolve-packages xcodebuild -jobs 2 -resolvePackageDependencies -project OpenGlasses.xcodeproj -scheme OpenGlasses \
   -clonedSourcePackagesDirPath build/spm -scmProvider system FORIT_COMMON_ROOT="$FORIT_COMMON_ROOT"
 step package-resolution retain_package_resolution

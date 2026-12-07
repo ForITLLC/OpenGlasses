@@ -10,11 +10,11 @@ are printed as warnings and the advisory phases return zero. Compiler, signing,
 export and upload command failures remain failures. This changes the app's
 handling of findings, not Common's checker, findings or historical results.
 
-Current source uses the annotated Common `0.32.1` release for the iPhone package
+Current source uses the annotated Common `0.33.4` release for the iPhone package
 and both source bridges. The tag object is
-`7a4667f84610f096641a4cb6809d609ca91f0728`, and its commit is
-`970255ddd540fc1a6a5876aff6d7cdfac11b67df`. The exact Xcode lock retains Meta DAT
-1.0.1 and has SHA256 `31022a2c1fbfec13d21761ab802138ca36665252191c8f02a2d7433efc16d7ed`.
+`daff24737b0567db19777b8d66b6e7f5cee263ee`, and its commit is
+`7ff22d6a10bb250d843e8e2ca69691eab72a72bf`. The app continues to require Meta DAT 1.0.1. Its exact Xcode lock is produced by
+the native resolver.
 TestFlight build 37 retains its separate 0.32.0 app and 0.31.9 bridge evidence.
 
 The build 35 source selected Common `0.31.9` at

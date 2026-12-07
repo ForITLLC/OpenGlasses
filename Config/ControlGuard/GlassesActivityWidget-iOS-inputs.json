@@ -19,7 +19,7 @@
   "markBridges": [
     {
       "manifest": ".build/forit-bridges/GlassesActivityWidget/Mark/mark-auth-manifest.json",
-      "version": "0.32.1"
+      "version": "0.33.4"
     }
   ]
 }
