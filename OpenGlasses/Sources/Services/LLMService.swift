@@ -149,14 +149,16 @@ class LLMService: ObservableObject {
         // confirmed by this reply's generated audio before we play it. `voiceId`
         // describes the selected configuration even if synthesis failed; only
         // `effectiveVoiceId` confirms the actual synthesized voice.
-        if !requestedVoiceID.isEmpty, json["effectiveVoiceId"] as? String != requestedVoiceID {
+        let effectiveVoiceID = (json["effectiveVoiceId"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !requestedVoiceID.isEmpty, effectiveVoiceID != requestedVoiceID {
             audio = nil
             warnings.append("Selected voice was not confirmed by Bernard — server audio was not used")
         }
 
         return DoloresResponse(
             text: text, toolsUsed: toolsUsed, audio: audio,
-            effectiveVoiceID: audio == nil ? nil : json["effectiveVoiceId"] as? String,
+            effectiveVoiceID: audio != nil && effectiveVoiceID?.isEmpty == false ? effectiveVoiceID : nil,
             warnings: warnings
         )
     }

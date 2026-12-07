@@ -8,9 +8,17 @@ struct DisableListeningIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        // Write to UserDefaults (works from both app and widget)
-        UserDefaults.standard.set(false, forKey: "listeningEnabled")
-        AppStateProvider.resolve().setListeningEnabled(false)
+        await Self.disable()
         return .result()
+    }
+
+    @MainActor
+    static func disable() async {
+        if let appState = AppStateProvider.shared {
+            appState.setListeningEnabled(false)
+        } else {
+            Config.setListeningEnabled(false)
+            await LiveActivityManager.endPersistedActivities()
+        }
     }
 }

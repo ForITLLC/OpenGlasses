@@ -12,6 +12,8 @@
     "OpenGlasses/Sources/App/OpenGlassesScreenshotFixture.swift",
     "OpenGlasses/Sources/App/RootView.swift",
     "OpenGlasses/Sources/App/AuthWindowProvider.swift",
+    "OpenGlasses/Sources/App/BernardStart.swift",
+    "OpenGlasses/Sources/App/Intents/TalkToBernardFromActivityIntent.swift",
     "OpenGlasses/Sources/App/ForITAccountSession.swift",
     "OpenGlasses/Sources/App/ForITVoiceKey.swift",
     "OpenGlasses/Sources/App/Views/MuseConnectionSection.swift",

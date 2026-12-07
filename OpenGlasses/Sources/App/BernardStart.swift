@@ -39,6 +39,45 @@ enum BernardStartFailure: String, Codable, LocalizedError, Sendable {
         case .disabled, .busy, .cancelled: false
         }
     }
+
+    @MainActor
+    func resumeInForeground(
+        isCurrent: @MainActor () -> Bool,
+        transition: @MainActor (BernardStartFailure) async throws -> Void,
+        retry: @MainActor () async -> BernardStartFailure?
+    ) async -> BernardStartFailure? {
+        guard isCurrent() else { return .cancelled }
+        do { try await transition(self) }
+        catch { return isCurrent() ? self : .cancelled }
+        guard isCurrent() else { return .cancelled }
+        return await retry()
+    }
+}
+
+@MainActor
+final class BernardStartArbiter {
+    private var running: (id: UUID, task: Task<BernardStartFailure?, Never>)?
+
+    func run(_ operation: @escaping @MainActor () async -> BernardStartFailure?) async -> BernardStartFailure? {
+        if let running { return await running.task.value }
+        let id = UUID()
+        let task = Task { await operation() }
+        running = (id, task)
+        defer {
+            if running?.id == id { running = nil }
+        }
+        return await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    func cancel() {
+        let task = running?.task
+        running = nil
+        task?.cancel()
+    }
 }
 
 struct BernardStartReceipt: Codable {
@@ -48,16 +87,16 @@ struct BernardStartReceipt: Codable {
 
     private static let key = "lastBernardStart"
 
-    static var saved: Self? {
-        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+    static func load(from defaults: UserDefaults = .standard) -> Self? {
+        guard let data = defaults.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(Self.self, from: data)
     }
 
-    static func save(_ receipt: Self?) {
+    static func save(_ receipt: Self?, to defaults: UserDefaults = .standard) {
         if let receipt, let data = try? JSONEncoder().encode(receipt) {
-            UserDefaults.standard.set(data, forKey: key)
+            defaults.set(data, forKey: key)
         } else {
-            UserDefaults.standard.removeObject(forKey: key)
+            defaults.removeObject(forKey: key)
         }
     }
 }
@@ -65,13 +104,13 @@ struct BernardStartReceipt: Codable {
 @MainActor
 struct BernardStartAttempt {
     let route: BernardStartRoute
-    private let id = UUID()
+    let id = UUID()
 
     init(route: BernardStartRoute) {
         self.route = route
     }
 
-    func report(_ stage: String, effectiveVoiceID: String? = nil) {
+    func report(_ stage: String, effectiveVoiceID: String? = nil, retainDelivery: Bool = false) {
         let application = UIApplication.shared
         let audioRoute = AVAudioSession.sharedInstance().currentRoute
         let appState: String = switch application.applicationState {
@@ -93,6 +132,6 @@ struct BernardStartAttempt {
             "output": audioRoute.outputs.first?.portType.rawValue ?? "none"
         ]
         if let effectiveVoiceID { fields["effectiveVoiceId"] = effectiveVoiceID }
-        ErrorReporter.shared.report("Bernard activation", source: "activation", level: "info", extra: fields)
+        ErrorReporter.shared.reportActivation(fields, retainDelivery: retainDelivery)
     }
 }

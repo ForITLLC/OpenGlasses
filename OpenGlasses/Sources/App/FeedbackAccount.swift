@@ -95,6 +95,16 @@ final class AppAccount: ObservableObject {
         session = restored
     }
 
+    func reloadPersistedSessionIfNeeded() {
+        #if DEBUG
+        guard !OpenGlassesScreenshotFixture.isActive else { return }
+        #endif
+        guard session == nil, !isSigningIn, !isChangingCredentials,
+              let restored = ForITAccountSession.load(from: store) else { return }
+        session = restored
+        center.shakeToReport = restored.feedbackKey != nil
+    }
+
     func signInAccount(from window: UIWindow?) {
         #if DEBUG
         guard !OpenGlassesScreenshotFixture.isActive else { return }

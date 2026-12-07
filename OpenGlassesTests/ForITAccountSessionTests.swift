@@ -23,6 +23,19 @@ final class ForITAccountSessionTests: XCTestCase {
         try await account.completeSignIn(code: "fixture-code", codeVerifier: "fixture-verifier", nonce: "fixture-nonce")
     }
 
+    func testRestoresSessionThatWasUnavailableAtBackgroundLaunch() throws {
+        let store = TasksFeedbackKey.Store.memory()
+        let firstLaunch = account(store: store)
+        XCTAssertFalse(firstLaunch.signedIn)
+        try credential.save(to: store)
+        firstLaunch.reloadPersistedSessionIfNeeded()
+        XCTAssertEqual(firstLaunch.session, credential)
+
+        firstLaunch.signOut()
+        firstLaunch.reloadPersistedSessionIfNeeded()
+        XCTAssertFalse(firstLaunch.signedIn)
+    }
+
     func testCentralAuthMintRejectsWrongKeyKindLabelAndBlankEmail() throws {
         let key = "dol_" + String(repeating: "a", count: 32)
         for (badKey, email, label) in [(" ", "person@example.test", "Phone"),

@@ -24,6 +24,17 @@ struct SettingsView: View {
         #endif
     }
 
+    private var displayedStart: BernardStartReceipt? {
+        #if DEBUG
+        if isScreenshot {
+            return BernardStartReceipt(
+                route: .shortcut, date: Date(timeIntervalSince1970: 1_796_688_000), failure: nil
+            )
+        }
+        #endif
+        return appState.lastStart
+    }
+
     init() {
         #if DEBUG
         let screenshot = OpenGlassesScreenshotFixture.isActive
@@ -100,7 +111,7 @@ struct SettingsView: View {
                 }
                 .toggleStyle(.forITToggle(on: .navy))
                 ShortcutsLink()
-                if let start = appState.lastStart, !isScreenshot {
+                if let start = displayedStart {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Last start")
                         Text("\(start.route.title) · \(start.date.formatted(date: .abbreviated, time: .shortened))")
@@ -109,6 +120,7 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                     .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("bernard.start.last")
                 }
             } header: {
                 Text("Start Bernard")

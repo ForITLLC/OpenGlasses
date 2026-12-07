@@ -123,6 +123,7 @@ class TextToSpeechService: NSObject, ObservableObject, AVSpeechSynthesizerDelega
 
     func stopSpeaking() {
         playbackGeneration = UUID()
+        lastPlayedEngineVoiceID = nil
         audioPlayer?.stop()
         audioPlayer = nil
         audioContinuation?.resume(returning: false)

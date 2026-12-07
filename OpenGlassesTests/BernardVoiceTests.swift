@@ -109,4 +109,12 @@ final class BernardVoiceTests: XCTestCase {
             XCTAssertTrue(parsed.warnings.contains { $0.contains("not confirmed") })
         }
     }
+
+    func testBlankConfirmedVoiceIsNotPlaybackEvidence() throws {
+        let audio = Data("synthetic audio".utf8).base64EncodedString()
+        let response = json(#"{"response":"Hello","audio":"\#(audio)","effectiveVoiceId":"  "}"#)
+        let parsed = try LLMService.parseResponse(response)
+        XCTAssertNotNil(parsed.audio)
+        XCTAssertNil(parsed.effectiveVoiceID)
+    }
 }

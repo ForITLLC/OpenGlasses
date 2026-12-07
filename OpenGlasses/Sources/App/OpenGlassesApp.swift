@@ -123,6 +123,8 @@ struct OpenGlassesApp: App {
                 print("App moved to background — keeping audio + Live Activity alive")
             case .active:
                 print("App became active")
+                AppAccount.shared.reloadPersistedSessionIfNeeded()
+                if AppAccount.shared.signedIn { appState.locationService.startTracking() }
                 Task {
                     // Give onOpenURL time to process any pending Meta Auth callbacks
                     try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -194,8 +196,8 @@ class AppState: ObservableObject {
     }
     @Published var showSettings: Bool = false
     @Published var listeningEnabled: Bool = Config.listeningEnabled
-    @Published private(set) var lastStart = BernardStartReceipt.saved
-    private var starting: Task<BernardStartFailure?, Never>?
+    @Published private(set) var lastStart = BernardStartReceipt.load()
+    private let starts = BernardStartArbiter()
     private var currentStart: BernardStartAttempt?
 
     /// Toggle listening on/off — single source of truth for all UI
@@ -225,7 +227,7 @@ class AppState: ObservableObject {
 
     private func stopListeningSession() {
         activationGeneration = UUID()
-        starting?.cancel()
+        starts.cancel()
         currentStart = nil
         metaVoiceService.stop()
         llmService.cancelPendingRequest()
@@ -349,7 +351,9 @@ class AppState: ObservableObject {
         Task { @MainActor [weak self] in
             for (url, source) in pending { await self?.handleMetaURL(url, source: source) }
         }
-        if !Config.doloresAPIKey.isEmpty { locationService.startTracking() }
+        if UIApplication.shared.applicationState == .active, AppAccount.shared.signedIn {
+            locationService.startTracking()
+        }
         observeLiveActivityState()
     }
 
@@ -384,7 +388,14 @@ class AppState: ObservableObject {
     private func setupServiceCallbacks() {
         cancellables.append(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)
             .sink { [weak self] _ in
-                Task { @MainActor in self?.starting?.cancel() }
+                Task { @MainActor in self?.starts.cancel() }
+            })
+        cancellables.append(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)
+            .sink { [weak self] _ in
+                Task { @MainActor in
+                    AppAccount.shared.reloadPersistedSessionIfNeeded()
+                    self?.startMetaVoiceLaunch()
+                }
             })
 
         wakeWordService.onStopCommand = { [weak self] in
@@ -551,9 +562,6 @@ class AppState: ObservableObject {
               !AppAccount.shared.isChangingCredentials else { return }
         metaVoiceService.start { [weak self] in
             guard let self else { throw MetaLaunchError.unavailable }
-            guard self.listeningEnabled else { throw MetaLaunchError.disabled }
-            guard !Config.doloresAPIKey.isEmpty else { throw MetaLaunchError.signIn }
-            guard !self.isProcessing && !self.isListening else { throw MetaLaunchError.busy }
             if let failure = await self.startBernard(from: .meta) { throw failure }
         }
     }
@@ -579,7 +587,7 @@ class AppState: ObservableObject {
     /// Cancel current processing or speaking — called by mic button tap during active response
     func cancelCurrentResponse() {
         activationGeneration = UUID()
-        starting?.cancel()
+        starts.cancel()
         currentStart?.report("cancelled")
         currentStart = nil
         llmService.cancelPendingRequest()
@@ -690,87 +698,105 @@ class AppState: ObservableObject {
         from route: BernardStartRoute,
         continueInForeground: (@MainActor (BernardStartFailure) async throws -> Void)? = nil
     ) async -> BernardStartFailure? {
-        if let starting { return await starting.value }
-        if transcriptionService.isRecording { return nil }
+        await starts.run { [self] in
+            guard !Task.isCancelled else { return .cancelled }
+            if transcriptionService.isRecording { return nil }
 
-        let attempt = BernardStartAttempt(route: route)
-        attempt.report("triggered")
-        let task = Task<BernardStartFailure?, Never> {
-            let failure = await beginRecording(for: attempt)
-            guard let failure, failure.canContinueInForeground, let continueInForeground,
-                  UIApplication.shared.applicationState != .active else { return failure }
-            let fallbackGeneration = activationGeneration
-            guard !Task.isCancelled, listeningEnabled else { return .cancelled }
-            do {
-                try await continueInForeground(failure)
-            } catch {
-                return .cancelled
+            let attempt = BernardStartAttempt(route: route)
+            let retainDelivery = UIApplication.shared.applicationState != .active
+            attempt.report("triggered", retainDelivery: retainDelivery)
+            var failure = await beginRecording(for: attempt)
+            if let reason = failure, reason.canContinueInForeground, let continueInForeground,
+               UIApplication.shared.applicationState != .active {
+                let fallbackGeneration = activationGeneration
+                failure = await reason.resumeInForeground(
+                    isCurrent: { !Task.isCancelled && self.listeningEnabled && self.activationGeneration == fallbackGeneration },
+                    transition: continueInForeground,
+                    retry: { await self.beginRecording(for: attempt, allowPermissionPrompt: true) }
+                )
             }
-            guard !Task.isCancelled, activationGeneration == fallbackGeneration else { return .cancelled }
-            return await beginRecording(for: attempt, allowPermissionPrompt: true)
-        }
-        starting = task
-        let failure = await withTaskCancellationHandler {
-            await task.value
-        } onCancel: {
-            task.cancel()
-        }
-        starting = nil
 
-        if failure != .cancelled {
-            let receipt = BernardStartReceipt(route: route, date: Date(), failure: failure)
-            lastStart = receipt
-            BernardStartReceipt.save(receipt)
-            errorMessage = failure?.localizedDescription
+            if Task.isCancelled {
+                if currentStart?.id == attempt.id {
+                    transcriptionService.cancelRecording()
+                    await safeReturnToWakeWord()
+                }
+                failure = .cancelled
+            }
+            if failure != .cancelled {
+                let receipt = BernardStartReceipt(route: route, date: Date(), failure: failure)
+                lastStart = receipt
+                BernardStartReceipt.save(receipt)
+                errorMessage = failure?.localizedDescription
+            }
+            attempt.report(failure.map { "failed:\($0.rawValue)" } ?? "mic_started", retainDelivery: retainDelivery)
+            return failure
         }
-        attempt.report(failure.map { "failed:\($0.rawValue)" } ?? "mic_started")
-        return failure
     }
 
     private func beginRecording(for attempt: BernardStartAttempt, allowPermissionPrompt: Bool = false) async -> BernardStartFailure? {
         guard !Task.isCancelled else { return .cancelled }
         guard listeningEnabled else { return .disabled }
-        guard !AppAccount.shared.isChangingCredentials else { return .signIn }
-        guard !Config.doloresAPIKey.isEmpty else {
+        let account = AppAccount.shared
+        account.reloadPersistedSessionIfNeeded()
+        guard !account.isChangingCredentials, account.signedIn else {
             return UIApplication.shared.isProtectedDataAvailable ? .signIn : .protectedData
         }
         if isProcessing && !speechService.isSpeaking { return .busy }
 
-        let activation = UUID()
-        activationGeneration = activation
+        // Permission and activity setup must not retire a reply that is still playing.
+        let preflight = activationGeneration
         if !wakeWordService.hasRecordingPermissions {
             guard UIApplication.shared.applicationState == .active || allowPermissionPrompt else { return .permissions }
             guard await wakeWordService.requestPermissions() else { return .permissions }
         }
-        guard !Task.isCancelled, listeningEnabled, activationGeneration == activation else { return .cancelled }
-
+        guard !Task.isCancelled, listeningEnabled, activationGeneration == preflight else { return .cancelled }
+        if transcriptionService.isRecording || (isProcessing && !speechService.isSpeaking) { return .busy }
         if attempt.route.usesRecordingIntent {
             syncLiveActivity()
             if UIApplication.shared.applicationState != .active && !liveActivity.isActive { return .activity }
         }
 
+        let activation = UUID()
+        activationGeneration = activation
+        let stopListenerNeedsHandoff = wakeWordService.isListening || wakeWordService.listenForStop
+        finishStart(stage: "interrupted")
         if speechService.isSpeaking {
             speechService.stopSpeaking()
             isProcessing = false
         }
-        wakeWordService.configureAudioSession()
-        if wakeWordService.isListening {
-            stopStopListener()
-            do { try await Task.sleep(for: .milliseconds(100)) }
-            catch { return .cancelled }
+
+        var recordingStarted = false
+        defer {
+            if !recordingStarted, activationGeneration == activation {
+                wakeWordService.listenForStop = false
+                wakeWordService.stopListening()
+                inConversation = false
+                isListening = false
+                syncLiveActivity()
+            }
+        }
+
+        do {
+            try wakeWordService.activateAudioSession()
+            if stopListenerNeedsHandoff {
+                stopStopListener()
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        } catch is CancellationError {
+            return .cancelled
+        } catch {
+            return .microphone
         }
         guard !Task.isCancelled, listeningEnabled, activationGeneration == activation else { return .cancelled }
 
         transcriptionService.startRecording(noSpeechTimeout: 15)
-        guard transcriptionService.isRecording else {
-            wakeWordService.stopListening()
-            inConversation = false
-            isListening = false
-            return .microphone
-        }
+        guard transcriptionService.isRecording else { return .microphone }
+        recordingStarted = true
         currentStart = attempt
         inConversation = true
         isListening = true
+        syncLiveActivity()
         speechService.playAcknowledgmentTone()
         return nil
     }
@@ -823,6 +849,7 @@ class AppState: ObservableObject {
         }
 
         if decision.command == .goodbye {
+            finishStart(stage: "goodbye")
             print("Voice command: goodbye")
             speechService.stopSpeaking()
             inConversation = false
@@ -858,6 +885,7 @@ class AppState: ObservableObject {
 
             } catch {
                 guard listeningEnabled, activationGeneration == generation else { return }
+                finishStart(stage: "reply_failed")
                 print("Photo capture failed: \(error)")
                 ErrorReporter.shared.report("Photo voice command failed: \(error.localizedDescription)", source: "camera", level: "error")
                 lastResponse = "Photo failed: \(error.localizedDescription)"
@@ -890,6 +918,7 @@ class AppState: ObservableObject {
             stopStopListener()
         } catch {
             guard listeningEnabled, activationGeneration == generation else { return }
+            finishStart(stage: "reply_failed")
             print("[CRASH] LLM request failed: \(error)")
             ErrorReporter.shared.report("[CRASH] LLM failed: \(error.localizedDescription)", source: "llm")
             errorMessage = "Failed to get response: \(error.localizedDescription)"
@@ -915,10 +944,15 @@ class AppState: ObservableObject {
 
     private func reportPlayedVoice() {
         if let voiceID = speechService.lastPlayedEngineVoiceID {
-            currentStart?.report("reply_played", effectiveVoiceID: voiceID)
+            finishStart(stage: "reply_played", effectiveVoiceID: voiceID)
         } else {
-            currentStart?.report("reply_voice_unconfirmed")
+            finishStart(stage: "reply_voice_unconfirmed")
         }
+    }
+
+    private func finishStart(stage: String, effectiveVoiceID: String? = nil) {
+        currentStart?.report(stage, effectiveVoiceID: effectiveVoiceID)
+        currentStart = nil
     }
 
     private func startStopListener() {
@@ -1005,13 +1039,6 @@ class AppState: ObservableObject {
 }
 
 private enum MetaLaunchError: LocalizedError {
-    case unavailable, disabled, busy, signIn
-    var errorDescription: String? {
-        switch self {
-        case .unavailable: "The app is not ready."
-        case .disabled: "Meta voice launch is disabled."
-        case .busy: "Bernard is already listening or responding."
-        case .signIn: "Sign in with your ForIT account first."
-        }
-    }
+    case unavailable
+    var errorDescription: String? { "The app is not ready." }
 }

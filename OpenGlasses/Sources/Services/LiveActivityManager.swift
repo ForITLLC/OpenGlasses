@@ -6,6 +6,7 @@ import Foundation
 @MainActor
 class LiveActivityManager {
     private var currentActivity: Activity<GlassesActivityAttributes>?
+    private var endingIDs: Set<String> = []
 
     /// Start a Live Activity (if not already running)
     func start(glassesName: String = "Ray-Ban Meta", isConnected: Bool) {
@@ -18,7 +19,7 @@ class LiveActivityManager {
             return
         }
         if let existing = Activity<GlassesActivityAttributes>.activities.first(where: {
-            $0.activityState == .active || $0.activityState == .stale
+            !endingIDs.contains($0.id) && ($0.activityState == .active || $0.activityState == .stale)
         }) {
             currentActivity = existing
             return
@@ -76,6 +77,20 @@ class LiveActivityManager {
 
     /// End the Live Activity — kills current AND any stale activities
     func end() {
+        let activeActivities = Activity<GlassesActivityAttributes>.activities
+        endingIDs.formUnion(activeActivities.map(\.id))
+        currentActivity = nil
+        Task {
+            await Self.end(activeActivities)
+            endingIDs.subtract(activeActivities.map(\.id))
+        }
+    }
+
+    static func endPersistedActivities() async {
+        await end(Activity<GlassesActivityAttributes>.activities)
+    }
+
+    private static func end(_ activities: [Activity<GlassesActivityAttributes>]) async {
         let finalState = GlassesActivityAttributes.ContentState(
             status: "Disabled",
             isConnected: false,
@@ -85,12 +100,8 @@ class LiveActivityManager {
             isProcessing: false
         )
 
-        let activeActivities = Activity<GlassesActivityAttributes>.activities
-        currentActivity = nil
-        Task {
-            for activity in activeActivities {
-                await activity.end(.init(state: finalState, staleDate: nil), dismissalPolicy: .immediate)
-            }
+        for activity in activities {
+            await activity.end(.init(state: finalState, staleDate: nil), dismissalPolicy: .immediate)
         }
     }
 

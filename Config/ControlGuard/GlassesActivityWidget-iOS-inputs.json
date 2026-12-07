@@ -11,6 +11,7 @@
     ".build/forit-bridges/GlassesActivityWidget/Mark/ForITMarkBridgePalette.swift",
     "GlassesActivityWidget/DisableListeningIntent.swift",
     "GlassesActivityWidget/GlassesActivityWidget.swift",
+    "OpenGlasses/Sources/App/Intents/TalkToBernardFromActivityIntent.swift",
     "OpenGlasses/Sources/Models/GlassesActivityAttributes.swift"
   ],
   "bridges": [

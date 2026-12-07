@@ -23,25 +23,13 @@ struct ActivateDoloresIntent: AudioRecordingIntent, LiveActivityIntent, Foregrou
     }
 }
 
-struct TalkToBernardFromActivityIntent: AudioRecordingIntent, LiveActivityIntent, ForegroundContinuableIntent {
-    static var title: LocalizedStringResource = "Talk to Bernard"
-    static var isDiscoverable: Bool { false }
-    @available(iOS 26.0, *)
-    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        try await startBernard(from: .lockScreen)
-        return .result()
-    }
-}
-
-private extension ForegroundContinuableIntent {
+extension ForegroundContinuableIntent {
     @MainActor
     func startBernard(from route: BernardStartRoute) async throws {
         let failure = await AppStateProvider.resolve().startBernard(from: route) { failure in
             let dialog = IntentDialog(stringLiteral: failure.localizedDescription)
             if #available(iOS 26.0, *) {
+                guard systemContext.currentMode.canContinueInForeground else { throw failure }
                 try await continueInForeground(dialog, alwaysConfirm: false)
             } else {
                 try await requestToContinueInForeground(dialog)
@@ -70,7 +58,7 @@ struct EnableListeningIntent: AppIntent {
     }
 }
 
-struct DisableListeningAppIntent: AppIntent {
+struct DisableListeningAppIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "Turn Off Bernard"
     static var description = IntentDescription("Disable Bernard activation and end the Live Activity")
 
@@ -78,10 +66,7 @@ struct DisableListeningAppIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        Config.setListeningEnabled(false)
-        if let appState = AppStateProvider.shared {
-            appState.setListeningEnabled(false)
-        }
+        await DisableListeningIntent.disable()
         return .result(value: "Bernard stopped listening.")
     }
 }
