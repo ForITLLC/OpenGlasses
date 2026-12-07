@@ -794,6 +794,7 @@ step swiftpm-lock cp Package.resolved "$OUT/swiftpm-Package.resolved.log"
 step resolve-packages xcodebuild -jobs 2 -resolvePackageDependencies -project OpenGlasses.xcodeproj -scheme OpenGlasses \
   -clonedSourcePackagesDirPath build/spm -scmProvider system FORIT_COMMON_ROOT="$FORIT_COMMON_ROOT"
 step package-resolution retain_package_resolution
+step resolved-locks git diff --exit-code HEAD -- Package.resolved "$PACKAGE_RESOLUTION"
 step resolved-common verify_resolved_common
 
 # The first maintained gate consumes reports, before any build phase has run.
