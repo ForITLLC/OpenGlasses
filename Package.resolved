@@ -1,0 +1,24 @@
+{
+  "originHash" : "c895d0d16ad83c8d8f528af72b38f887e18f1ac51ddee5f8fb443b2728f5eb87",
+  "pins" : [
+    {
+      "identity" : "for-icommon",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ForITLLC/for-iCommon.git",
+      "state" : {
+        "revision" : "7ff22d6a10bb250d843e8e2ca69691eab72a72bf",
+        "version" : "0.33.4"
+      }
+    },
+    {
+      "identity" : "meta-wearables-dat-ios",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/facebook/meta-wearables-dat-ios.git",
+      "state" : {
+        "revision" : "0bd369298eef6a980ad0bdb6c8a5502f2c02a08c",
+        "version" : "1.0.1"
+      }
+    }
+  ],
+  "version" : 3
+}
