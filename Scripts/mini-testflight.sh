@@ -154,6 +154,10 @@ COMMON_REVISION=7ff22d6a10bb250d843e8e2ca69691eab72a72bf
 COMMON_TAG_OBJECT=daff24737b0567db19777b8d66b6e7f5cee263ee
 COMMON_JOB_TEMP=""
 PACKAGE_RESOLUTION=OpenGlasses.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+if [ -n "$UPLOAD" ]; then
+  git ls-files --error-unmatch -- Package.resolved "$PACKAGE_RESOLUTION" > /dev/null 2>&1 ||
+    { echo "TestFlight upload requires both native package locks to be committed"; exit 1; }
+fi
 OUT=build/testflight-$(date -u +%Y%m%dT%H%M%SZ)
 TESTED_APP=$PWD/build/dd-sim/Build/Products/Debug-iphonesimulator/OpenGlasses.app
 GATE_SCREENS_ROOT=${FORIT_SCREENS_ROOT:-/Users/Shared/forit-screens}
