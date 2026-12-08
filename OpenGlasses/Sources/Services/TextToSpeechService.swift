@@ -13,6 +13,7 @@ class TextToSpeechService: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     private var audioPlayer: AVAudioPlayer?
     private var tonePlayer: AVAudioPlayer?  // Separate ref so tone isn't killed by speech
     private var speechContinuation: CheckedContinuation<Void, Never>?
+    private var audioContinuation: CheckedContinuation<Bool, Never>?
 
     /// Track if ElevenLabs quota is exhausted to skip future attempts
     private var elevenLabsDisabled: Bool = false
@@ -20,6 +21,8 @@ class TextToSpeechService: NSObject, ObservableObject, AVSpeechSynthesizerDelega
 
     /// Pre-fetched audio from server (set by LLMService when server returns audio)
     var preloadedAudio: Data? = nil
+    var preloadedEngineVoiceID: String?
+    private(set) var lastPlayedEngineVoiceID: String?
     /// The selection captured for this response, even if Settings changes while
     /// its request is in flight. Consumed together with its audio.
     var requestedEngineVoiceID: String?
@@ -42,12 +45,15 @@ class TextToSpeechService: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     }
 
     func speak(_ text: String) async {
+        lastPlayedEngineVoiceID = nil
         guard !text.isEmpty else { return }
         playbackNotice = nil
         let requestedVoice = requestedEngineVoiceID
         requestedEngineVoiceID = nil
         let serverAudio = preloadedAudio
         preloadedAudio = nil
+        let confirmedVoiceID = preloadedEngineVoiceID
+        preloadedEngineVoiceID = nil
 
         print("[TTS] speak() called with \(text.count) chars")
 
@@ -67,7 +73,7 @@ class TextToSpeechService: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         if let audioData = serverAudio {
             print("[TTS] Using server-provided audio (\(audioData.count) bytes)")
             do {
-                try await playAudioData(audioData)
+                try await playEngineReply(audioData, effectiveVoiceID: confirmedVoiceID)
                 guard playbackGeneration == generation else { return }
                 isSpeaking = false
                 print("[TTS] Finished speaking (server audio)")
@@ -116,8 +122,11 @@ class TextToSpeechService: NSObject, ObservableObject, AVSpeechSynthesizerDelega
 
     func stopSpeaking() {
         playbackGeneration = UUID()
+        lastPlayedEngineVoiceID = nil
         audioPlayer?.stop()
         audioPlayer = nil
+        audioContinuation?.resume(returning: false)
+        audioContinuation = nil
         synthesizer.stopSpeaking(at: .immediate)
         isSpeaking = false
         if let continuation = speechContinuation {
@@ -363,8 +372,8 @@ class TextToSpeechService: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         self.audioPlayer = player
         player.prepareToPlay()
 
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            self.speechContinuation = continuation
+        let played = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            self.audioContinuation = continuation
             player.delegate = self
             let started = player.play()
             if started {
@@ -373,10 +382,27 @@ class TextToSpeechService: NSObject, ObservableObject, AVSpeechSynthesizerDelega
                 print("[TTS] player.play() returned false - playback failed to start")
                 ErrorReporter.shared.report("TTS player.play() returned false", source: "tts")
                 self.audioPlayer = nil
-                self.speechContinuation = nil
-                continuation.resume()
+                self.audioContinuation = nil
+                continuation.resume(returning: false)
             }
         }
+        guard played else { throw TTSError.audioPlaybackFailed }
+    }
+
+    func playEngineReply(
+        _ data: Data,
+        effectiveVoiceID: String?,
+        playback: (@MainActor (Data) async throws -> Void)? = nil
+    ) async throws {
+        lastPlayedEngineVoiceID = nil
+        let generation = playbackGeneration
+        if let playback {
+            try await playback(data)
+        } else {
+            try await playAudioData(data)
+        }
+        guard generation == playbackGeneration, !Task.isCancelled else { throw CancellationError() }
+        lastPlayedEngineVoiceID = effectiveVoiceID
     }
 
     // MARK: - iOS Fallback TTS
@@ -431,27 +457,21 @@ class TextToSpeechService: NSObject, ObservableObject, AVSpeechSynthesizerDelega
 extension TextToSpeechService: AVAudioPlayerDelegate {
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor in
+            guard self.audioPlayer === player else { return }
             print("🔊 ElevenLabs: Playback finished (success=\(flag))")
             self.audioPlayer = nil
-            if let continuation = self.speechContinuation {
-                self.speechContinuation = nil
-                continuation.resume()
-            } else {
-                print("[CRASH] audioPlayerDidFinishPlaying: no continuation to resume")
-            }
+            self.audioContinuation?.resume(returning: flag)
+            self.audioContinuation = nil
         }
     }
 
     nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
         Task { @MainActor in
+            guard self.audioPlayer === player else { return }
             print("🔊 ElevenLabs: Decode error: \(error?.localizedDescription ?? "unknown")")
             self.audioPlayer = nil
-            if let continuation = self.speechContinuation {
-                self.speechContinuation = nil
-                continuation.resume()
-            } else {
-                print("[CRASH] audioPlayerDecodeErrorDidOccur: no continuation to resume")
-            }
+            self.audioContinuation?.resume(returning: false)
+            self.audioContinuation = nil
         }
     }
 }

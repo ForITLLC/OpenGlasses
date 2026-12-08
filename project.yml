@@ -100,6 +100,8 @@ targets:
       properties:
         CFBundleName: "ForIT Glasses"
         CFBundleDisplayName: "ForIT Glasses"
+        INAlternativeAppNames:
+          - INAlternativeAppName: "Bernard"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
@@ -286,6 +288,7 @@ targets:
     sources:
       - path: GlassesActivityWidget
       - path: OpenGlasses/Sources/Models/GlassesActivityAttributes.swift
+      - path: OpenGlasses/Sources/App/Intents/TalkToBernardFromActivityIntent.swift
     resources:
       - path: GlassesActivityWidget/Assets.xcassets
     info:
@@ -297,6 +300,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.forit.openglasses.dolores.activity-widget
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) FORIT_MARK_BRIDGE GLASSES_ACTIVITY_WIDGET"
         TARGETED_DEVICE_FAMILY: "1"
         SUPPORTS_MACCATALYST: "NO"
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: "NO"

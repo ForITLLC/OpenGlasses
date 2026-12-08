@@ -22,7 +22,7 @@ struct BottomControlBar: View {
                     appState.inConversation = false
                     appState.transcriptionService.stopRecording()
                 } else {
-                    Task { await appState.handleWakeWordDetected(manualActivation: true) }
+                    Task { await appState.startBernard(from: .mic) }
                 }
             }
 

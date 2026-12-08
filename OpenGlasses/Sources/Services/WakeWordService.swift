@@ -51,13 +51,21 @@ class WakeWordService: NSObject, ObservableObject {
         speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     }
 
-    /// Configure the shared audio session once — call before first use
+    /// Recover the audio route even when Siri or a call deactivated it.
     func configureAudioSession() {
-        guard !audioSessionConfigured else { return }
-        do {
-            let audioSession = AVAudioSession.sharedInstance()
-            try audioSession.setCategory(.playAndRecord, mode: .voiceChat, options: [.duckOthers, .allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker])
-            try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
+        do { try activateAudioSession() }
+        catch { print("🎤 Failed to configure audio session: \(error)") }
+    }
+
+    func activateAudioSession() throws {
+        let audioSession = AVAudioSession.sharedInstance()
+        let options: AVAudioSession.CategoryOptions = [.duckOthers, .allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker]
+        if !audioSessionConfigured || audioSession.category != .playAndRecord ||
+            audioSession.mode != .voiceChat || audioSession.categoryOptions != options {
+            try audioSession.setCategory(.playAndRecord, mode: .voiceChat, options: options)
+        }
+        try audioSession.setActive(true)
+        if !audioSessionConfigured {
             audioSessionConfigured = true
 
             let route = audioSession.currentRoute
@@ -90,8 +98,6 @@ class WakeWordService: NSObject, ObservableObject {
                     self?.handleRouteChange(notification)
                 }
             }
-        } catch {
-            print("🎤 Failed to configure audio session: \(error)")
         }
     }
 
@@ -140,9 +146,7 @@ class WakeWordService: NSObject, ObservableObject {
             Task {
                 // Small delay for the new route to stabilize
                 try? await Task.sleep(nanoseconds: 500_000_000)
-                // Re-configure audio session to pick up new route
-                audioSessionConfigured = false
-                configureAudioSession()
+                guard listenForStop else { return }
                 try? await startListening()
             }
         case .override, .categoryChange:
@@ -462,8 +466,6 @@ class WakeWordService: NSObject, ObservableObject {
             print("🎤 No Bluetooth route — reconfiguring audio session for built-in mic")
         }
 
-        // Force reconfigure to pick up new route
-        audioSessionConfigured = false
         configureAudioSession()
     }
 
@@ -477,7 +479,12 @@ class WakeWordService: NSObject, ObservableObject {
         }
     }
 
-    /// Called only after an explicit microphone action or a Meta invocation.
+    var hasRecordingPermissions: Bool {
+        AVAudioApplication.shared.recordPermission == .granted &&
+            SFSpeechRecognizer.authorizationStatus() == .authorized
+    }
+
+    /// Called only after an explicit start and while the app can present permissions.
     func requestPermissions() async -> Bool {
         let micPermission = await AVAudioApplication.requestRecordPermission()
         guard micPermission else { return false }

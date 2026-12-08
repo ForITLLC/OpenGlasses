@@ -14,6 +14,7 @@ class LLMService: ObservableObject {
     func cancelPendingRequest() {
         requestGeneration = UUID()
         speechService?.preloadedAudio = nil
+        speechService?.preloadedEngineVoiceID = nil
         speechService?.requestedEngineVoiceID = nil
         isProcessing = false
     }
@@ -24,6 +25,7 @@ class LLMService: ObservableObject {
         let requestedVoiceID = Config.bernardVoiceID
         // Drop queued audio from the preceding request before making another one.
         speechService?.preloadedAudio = nil
+        speechService?.preloadedEngineVoiceID = nil
         speechService?.requestedEngineVoiceID = nil
         isProcessing = true
         var completed = false
@@ -32,6 +34,7 @@ class LLMService: ObservableObject {
                 isProcessing = false
                 if !completed {
                     speechService?.preloadedAudio = nil
+                    speechService?.preloadedEngineVoiceID = nil
                     speechService?.requestedEngineVoiceID = nil
                 }
             }
@@ -92,6 +95,7 @@ class LLMService: ObservableObject {
 
         self.speechService?.requestedEngineVoiceID = requestedVoiceID.isEmpty ? nil : requestedVoiceID
         self.speechService?.preloadedAudio = parsed.audio
+        self.speechService?.preloadedEngineVoiceID = parsed.effectiveVoiceID
         if let audioData = parsed.audio {
             print("🔊 [Bernard] Server provided TTS audio (\(audioData.count) bytes)")
         }
@@ -145,12 +149,18 @@ class LLMService: ObservableObject {
         // confirmed by this reply's generated audio before we play it. `voiceId`
         // describes the selected configuration even if synthesis failed; only
         // `effectiveVoiceId` confirms the actual synthesized voice.
-        if !requestedVoiceID.isEmpty, json["effectiveVoiceId"] as? String != requestedVoiceID {
+        let effectiveVoiceID = (json["effectiveVoiceId"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !requestedVoiceID.isEmpty, effectiveVoiceID != requestedVoiceID {
             audio = nil
             warnings.append("Selected voice was not confirmed by Bernard — server audio was not used")
         }
 
-        return DoloresResponse(text: text, toolsUsed: toolsUsed, audio: audio, warnings: warnings)
+        return DoloresResponse(
+            text: text, toolsUsed: toolsUsed, audio: audio,
+            effectiveVoiceID: audio != nil && effectiveVoiceID?.isEmpty == false ? effectiveVoiceID : nil,
+            warnings: warnings
+        )
     }
 
     static func requestBody(text: String, fastValue: Any, voiceID: String, userEmail: String,
@@ -174,6 +184,7 @@ struct DoloresResponse: Equatable {
     let text: String
     let toolsUsed: [String]
     let audio: Data?
+    let effectiveVoiceID: String?
     /// Non-fatal shape problems, in the order encountered. Empty for a clean reply.
     /// These exist so an unusable field is observable rather than invisible.
     let warnings: [String]

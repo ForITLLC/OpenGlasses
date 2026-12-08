@@ -72,10 +72,12 @@ final class BernardVoiceTests: XCTestCase {
         let response = json(#"{"response":"Hello","audio":"\#(audio.base64EncodedString())","voiceId":"voice-a","effectiveVoiceId":"voice-a"}"#)
         let matching = try LLMService.parseResponse(response, requestedVoiceID: "voice-a")
         XCTAssertEqual(matching.audio, audio)
+        XCTAssertEqual(matching.effectiveVoiceID, "voice-a")
         XCTAssertTrue(matching.warnings.isEmpty)
         let wrongVoice = try LLMService.parseResponse(response, requestedVoiceID: "voice-b")
         XCTAssertEqual(wrongVoice.text, "Hello")
         XCTAssertNil(wrongVoice.audio)
+        XCTAssertNil(wrongVoice.effectiveVoiceID)
         XCTAssertTrue(wrongVoice.warnings.contains { $0.contains("not confirmed") })
     }
 
@@ -88,6 +90,7 @@ final class BernardVoiceTests: XCTestCase {
         XCTAssertEqual(explicit.warnings.count, 1)
         let defaultVoice = try LLMService.parseResponse(response)
         XCTAssertEqual(defaultVoice.audio, audio)
+        XCTAssertNil(defaultVoice.effectiveVoiceID)
         XCTAssertTrue(defaultVoice.warnings.isEmpty)
     }
 
@@ -102,7 +105,16 @@ final class BernardVoiceTests: XCTestCase {
             let parsed = try LLMService.parseResponse(response, requestedVoiceID: "voice-a")
             XCTAssertEqual(parsed.text, "Hello")
             XCTAssertNil(parsed.audio)
+            XCTAssertNil(parsed.effectiveVoiceID)
             XCTAssertTrue(parsed.warnings.contains { $0.contains("not confirmed") })
         }
+    }
+
+    func testBlankConfirmedVoiceIsNotPlaybackEvidence() throws {
+        let audio = Data("synthetic audio".utf8).base64EncodedString()
+        let response = json(#"{"response":"Hello","audio":"\#(audio)","effectiveVoiceId":"  "}"#)
+        let parsed = try LLMService.parseResponse(response)
+        XCTAssertNotNil(parsed.audio)
+        XCTAssertNil(parsed.effectiveVoiceID)
     }
 }

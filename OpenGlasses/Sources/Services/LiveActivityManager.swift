@@ -6,22 +6,30 @@ import Foundation
 @MainActor
 class LiveActivityManager {
     private var currentActivity: Activity<GlassesActivityAttributes>?
+    private var endingIDs: Set<String> = []
+    private var retirement: Task<Void, Never>?
 
     /// Start a Live Activity (if not already running)
-    func start(glassesName: String = "Ray-Ban Meta") {
+    func start(glassesName: String = "Ray-Ban Meta", isConnected: Bool) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
             print("[LiveActivity] Activities not enabled")
             return
         }
-        guard currentActivity == nil else {
+        guard !isActive else {
             print("[LiveActivity] Already active")
+            return
+        }
+        if let existing = Activity<GlassesActivityAttributes>.activities.first(where: {
+            !endingIDs.contains($0.id) && ($0.activityState == .active || $0.activityState == .stale)
+        }) {
+            currentActivity = existing
             return
         }
 
         let attributes = GlassesActivityAttributes(glassesName: glassesName)
         let initialState = GlassesActivityAttributes.ContentState(
             status: "Ready",
-            isConnected: true,
+            isConnected: isConnected,
             lastResponse: "",
             isListening: false,
             isSpeaking: false,
@@ -70,6 +78,27 @@ class LiveActivityManager {
 
     /// End the Live Activity — kills current AND any stale activities
     func end() {
+        let activeActivities = Activity<GlassesActivityAttributes>.activities.filter { !endingIDs.contains($0.id) }
+        currentActivity = nil
+        guard !activeActivities.isEmpty else { return }
+        endingIDs.formUnion(activeActivities.map(\.id))
+        let previous = retirement
+        retirement = Task {
+            await previous?.value
+            await Self.end(activeActivities)
+            endingIDs.subtract(activeActivities.map(\.id))
+        }
+    }
+
+    func waitForEnd() async {
+        await retirement?.value
+    }
+
+    static func endPersistedActivities() async {
+        await end(Activity<GlassesActivityAttributes>.activities)
+    }
+
+    private static func end(_ activities: [Activity<GlassesActivityAttributes>]) async {
         let finalState = GlassesActivityAttributes.ContentState(
             status: "Disabled",
             isConnected: false,
@@ -79,23 +108,13 @@ class LiveActivityManager {
             isProcessing: false
         )
 
-        // End tracked activity
-        if let activity = currentActivity {
-            Task {
-                await activity.end(.init(state: finalState, staleDate: nil), dismissalPolicy: .immediate)
-                print("[LiveActivity] Ended tracked activity")
-            }
-            currentActivity = nil
-        }
-
-        // Also kill any stale activities from previous launches
-        Task {
-            for activity in Activity<GlassesActivityAttributes>.activities {
-                await activity.end(.init(state: finalState, staleDate: nil), dismissalPolicy: .immediate)
-                print("[LiveActivity] Ended stale activity: \(activity.id)")
-            }
+        for activity in activities {
+            await activity.end(.init(state: finalState, staleDate: nil), dismissalPolicy: .immediate)
         }
     }
 
-    var isActive: Bool { currentActivity != nil }
+    var isActive: Bool {
+        guard let state = currentActivity?.activityState else { return false }
+        return state == .active || state == .stale
+    }
 }

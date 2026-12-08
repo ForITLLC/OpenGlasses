@@ -62,6 +62,22 @@ final class OpenGlassesVisualProofTests: XCTestCase {
         try captureScenes(appearance: .dark, size: .ax5)
     }
 
+    func testStartBernardSettingsAtStandardAndAX5() throws {
+        for size in TextSize.allCases {
+            let app = launch(scene: .settings, appearance: .dark, size: size)
+            defer { app.terminate() }
+            try requireForegroundWindow(app)
+            try requireExists(app.navigationBars["Settings"], description: "fixture Settings sheet")
+            let receipt = app.descendants(matching: .any)["bernard.start.last"]
+            for _ in 0..<6 where !receipt.isHittable {
+                app.swipeUp()
+            }
+            try requireHittable(receipt, description: "simulated Last start receipt")
+            attachScreen(app: app, scene: .settings, appearance: .dark, size: size,
+                         presentation: "start-bernard")
+        }
+    }
+
     // These exercise the real toolbar button and shared panel, not a pre-open mock.
     func testProfilePanelRequestedLightStandardAndAX5() throws {
         try captureProfilePanels(appearance: .light)
