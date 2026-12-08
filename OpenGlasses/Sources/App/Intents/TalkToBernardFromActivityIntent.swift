@@ -1,9 +1,8 @@
 import AppIntents
 import Foundation
 
-/// Both targets expose the same intent metadata. WidgetKit dispatches the
-/// Live Activity's button to the implementation in the containing app.
-struct TalkToBernardFromActivityIntent: AudioRecordingIntent, LiveActivityIntent, ForegroundContinuableIntent {
+/// WidgetKit dispatches the shared Live Activity intent to the containing app.
+struct TalkToBernardFromActivityIntent: AudioRecordingIntent, LiveActivityIntent {
     static var title: LocalizedStringResource = "Talk to Bernard"
     static var isDiscoverable: Bool { false }
     @available(iOS 26.0, *)
@@ -19,6 +18,11 @@ struct TalkToBernardFromActivityIntent: AudioRecordingIntent, LiveActivityIntent
         return .result()
     }
 }
+
+#if !GLASSES_ACTIVITY_WIDGET
+// The legacy foreground-continuation protocol is unavailable to iOS extensions.
+extension TalkToBernardFromActivityIntent: ForegroundContinuableIntent {}
+#endif
 
 #if GLASSES_ACTIVITY_WIDGET
 private struct StartRequiresApp: LocalizedError {
