@@ -1,5 +1,23 @@
 # iOS canonical-mark proof tests
 
+## Bernard activation Settings
+
+`Scripts/mini-bernard-visual-proof.sh` runs the one Settings test
+`OpenGlassesUITests/OpenGlassesVisualProofTests/testStartBernardSettingsAtStandardAndAX5`
+through the maintained OpenGlasses iPhone simulator lane. It requires the Apple
+launcher's exact clean source and the native package lock committed with that
+source. It uses the published Common revision pinned by the existing bridge
+exporter.
+
+Register the script with Builds before submitting it through the Apple runner.
+Retain `build/bernard-visual-proof/VisualProof.xcresult`, the two raw PNG
+attachments and `visual-proof.json` from the corresponding output directory.
+The fixture tests rendering of the Start Bernard section and its sample Last
+start receipt. Paired-device activation and Lock Screen rendering require
+their own proof.
+
+## Shared visual fixtures
+
 The `OpenGlasses-VisualProof` shared scheme selects the maintained
 `OpenGlassesUITests` iOS UI-test bundle. It exercises the actual app's existing
 Debug screenshot fixtures. The ordinary `OpenGlasses` unit-test scheme and
