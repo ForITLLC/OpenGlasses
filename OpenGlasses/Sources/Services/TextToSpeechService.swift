@@ -44,7 +44,7 @@ class TextToSpeechService: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         try? session.setActive(true, options: .notifyOthersOnDeactivation)
     }
 
-    func speak(_ text: String) async {
+    func speak(_ text: String, onEnginePlaybackStarted: (@MainActor (String?) -> Void)? = nil) async {
         lastPlayedEngineVoiceID = nil
         guard !text.isEmpty else { return }
         playbackNotice = nil
@@ -73,7 +73,9 @@ class TextToSpeechService: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         if let audioData = serverAudio {
             print("[TTS] Using server-provided audio (\(audioData.count) bytes)")
             do {
-                try await playEngineReply(audioData, effectiveVoiceID: confirmedVoiceID)
+                try await playEngineReply(
+                    audioData, effectiveVoiceID: confirmedVoiceID, onStarted: onEnginePlaybackStarted
+                )
                 guard playbackGeneration == generation else { return }
                 isSpeaking = false
                 print("[TTS] Finished speaking (server audio)")
@@ -359,7 +361,7 @@ class TextToSpeechService: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         try await playAudioData(data)
     }
 
-    private func playAudioData(_ data: Data) async throws {
+    private func playAudioData(_ data: Data, onStarted: (@MainActor () -> Void)? = nil) async throws {
         print("[TTS] playAudioData called with \(data.count) bytes")
         let player: AVAudioPlayer
         do {
@@ -377,6 +379,7 @@ class TextToSpeechService: NSObject, ObservableObject, AVSpeechSynthesizerDelega
             player.delegate = self
             let started = player.play()
             if started {
+                onStarted?()
                 print("[TTS] Playing audio (\(String(format: "%.1f", player.duration))s)")
             } else {
                 print("[TTS] player.play() returned false - playback failed to start")
@@ -392,6 +395,7 @@ class TextToSpeechService: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     func playEngineReply(
         _ data: Data,
         effectiveVoiceID: String?,
+        onStarted: (@MainActor (String?) -> Void)? = nil,
         playback: (@MainActor (Data) async throws -> Void)? = nil
     ) async throws {
         lastPlayedEngineVoiceID = nil
@@ -399,7 +403,10 @@ class TextToSpeechService: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         if let playback {
             try await playback(data)
         } else {
-            try await playAudioData(data)
+            try await playAudioData(data) {
+                guard generation == self.playbackGeneration, !Task.isCancelled else { return }
+                onStarted?(effectiveVoiceID)
+            }
         }
         guard generation == playbackGeneration, !Task.isCancelled else { throw CancellationError() }
         lastPlayedEngineVoiceID = effectiveVoiceID

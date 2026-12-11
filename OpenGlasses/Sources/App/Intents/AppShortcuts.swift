@@ -23,6 +23,45 @@ struct ActivateDoloresIntent: AudioRecordingIntent, LiveActivityIntent, Foregrou
     }
 }
 
+struct SiriBernardIntent: AudioRecordingIntent, LiveActivityIntent, ForegroundContinuableIntent {
+    static var title: LocalizedStringResource = "Talk to Bernard with Siri"
+    static var description = IntentDescription("Start listening for voice commands")
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        try await startBernard(from: .siri)
+        return .result()
+    }
+}
+
+struct ActionButtonBernardIntent: AudioRecordingIntent, LiveActivityIntent, ForegroundContinuableIntent {
+    static var title: LocalizedStringResource = "Talk to Bernard from the Action Button"
+    static var description = IntentDescription("Use this action in a shortcut assigned to the Action Button")
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        try await startBernard(from: .actionButton)
+        return .result()
+    }
+}
+
+struct VocalShortcutBernardIntent: AudioRecordingIntent, LiveActivityIntent, ForegroundContinuableIntent {
+    static var title: LocalizedStringResource = "Talk to Bernard from a Vocal Shortcut"
+    static var description = IntentDescription("Use this action in a shortcut assigned to a Vocal Shortcut")
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        try await startBernard(from: .vocalShortcut)
+        return .result()
+    }
+}
+
 extension ForegroundContinuableIntent {
     @MainActor
     func startBernard(from route: BernardStartRoute) async throws {
@@ -94,7 +133,7 @@ struct LeadLookupIntent: AppIntent {
 struct DoloresShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
-            intent: ActivateDoloresIntent(),
+            intent: SiriBernardIntent(),
             phrases: ["Talk to \(.applicationName)", "Hey \(.applicationName)"],
             shortTitle: "Talk to Bernard",
             systemImageName: "waveform"

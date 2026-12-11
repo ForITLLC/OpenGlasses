@@ -425,7 +425,7 @@ class AppState: ObservableObject {
             let generation = self.activationGeneration
             Task { @MainActor in
                 guard self.listeningEnabled, self.activationGeneration == generation else { return }
-                self.currentStart?.report("ended_no_speech")
+                self.currentStart?.report(.endedNoSpeech)
                 print("[MIC] User silent - ending conversation, back to wake word")
                 await self.safeReturnToWakeWord()
             }
@@ -588,7 +588,7 @@ class AppState: ObservableObject {
     func cancelCurrentResponse() {
         activationGeneration = UUID()
         starts.cancel()
-        currentStart?.report("cancelled")
+        currentStart?.report(.cancelled)
         currentStart = nil
         llmService.cancelPendingRequest()
         print("[MIC] cancelCurrentResponse called. isProcessing=\(isProcessing) isSpeaking=\(speechService.isSpeaking)")
@@ -602,7 +602,7 @@ class AppState: ObservableObject {
 
     func stopSpeakingAndResume() {
         guard listeningEnabled else { return }
-        finishStart(stage: "interrupted")
+        finishStart(stage: .interrupted)
         print("[MIC] stopSpeakingAndResume called. inConversation=\(inConversation) isListening=\(isListening)")
         // Stopping speech resumes its awaiting reply task. Retire that task
         // before it can tear down the engine now used for follow-up recording.
@@ -701,11 +701,12 @@ class AppState: ObservableObject {
     ) async -> BernardStartFailure? {
         await starts.run { [self] in
             guard !Task.isCancelled else { return .cancelled }
-            if transcriptionService.isRecording { return nil }
-
             let attempt = BernardStartAttempt(route: route)
-            let retainDelivery = UIApplication.shared.applicationState != .active
-            attempt.report("triggered", retainDelivery: retainDelivery)
+            attempt.report(.activationStarted)
+            if transcriptionService.isRecording {
+                attempt.report(.alreadyRecording)
+                return nil
+            }
             var failure = await beginRecording(for: attempt)
             if let reason = failure, reason.canContinueInForeground, let continueInForeground,
                UIApplication.shared.applicationState != .active {
@@ -730,7 +731,7 @@ class AppState: ObservableObject {
                 BernardStartReceipt.save(receipt)
                 errorMessage = failure?.localizedDescription
             }
-            attempt.report(failure.map { "failed:\($0.rawValue)" } ?? "mic_started", retainDelivery: retainDelivery)
+            attempt.report(failure.map(BernardActivationStage.wakeFailed) ?? .micStarted)
             return failure
         }
     }
@@ -761,7 +762,7 @@ class AppState: ObservableObject {
         let activation = UUID()
         activationGeneration = activation
         let stopListenerNeedsHandoff = wakeWordService.isListening || wakeWordService.listenForStop
-        finishStart(stage: "interrupted")
+        finishStart(stage: .interrupted)
         if speechService.isSpeaking {
             speechService.stopSpeaking()
             isProcessing = false
@@ -826,7 +827,7 @@ class AppState: ObservableObject {
         }
 
         currentTranscription = text
-        currentStart?.report("speech_received")
+        currentStart?.report(.speechReceived)
         isListening = false
         print("[MIC] handleTranscription: set isListening=false, processing: \(text.prefix(50))")
         errorMessage = nil
@@ -837,7 +838,7 @@ class AppState: ObservableObject {
         VoiceCommandRouter.reportWarnings(decision)
 
         if decision.command == .stop {
-            finishStart(stage: "interrupted")
+            finishStart(stage: .interrupted)
             print("Voice command: stop")
             speechService.stopSpeaking()
             if inConversation {
@@ -851,7 +852,7 @@ class AppState: ObservableObject {
         }
 
         if decision.command == .goodbye {
-            finishStart(stage: "goodbye")
+            finishStart(stage: .goodbye)
             print("Voice command: goodbye")
             speechService.stopSpeaking()
             inConversation = false
@@ -880,14 +881,14 @@ class AppState: ObservableObject {
                 print("Bernard (vision): \(response)")
 
                 startStopListener()
-                await speechService.speak(response)
+                await speakBernardReply(response)
                 guard listeningEnabled, activationGeneration == generation else { return }
                 reportPlayedVoice()
                 stopStopListener()
 
             } catch {
                 guard listeningEnabled, activationGeneration == generation else { return }
-                finishStart(stage: "reply_failed")
+                finishStart(stage: .replyFailed)
                 print("Photo capture failed: \(error)")
                 ErrorReporter.shared.report("Photo voice command failed: \(error.localizedDescription)", source: "camera", level: "error")
                 lastResponse = "Photo failed: \(error.localizedDescription)"
@@ -914,13 +915,13 @@ class AppState: ObservableObject {
             print("Bernard: \(response)")
 
             startStopListener()
-            await speechService.speak(response)
+            await speakBernardReply(response)
             guard listeningEnabled, activationGeneration == generation else { return }
             reportPlayedVoice()
             stopStopListener()
         } catch {
             guard listeningEnabled, activationGeneration == generation else { return }
-            finishStart(stage: "reply_failed")
+            finishStart(stage: .replyFailed)
             print("[CRASH] LLM request failed: \(error)")
             ErrorReporter.shared.report("[CRASH] LLM failed: \(error.localizedDescription)", source: "llm")
             errorMessage = "Failed to get response: \(error.localizedDescription)"
@@ -944,15 +945,23 @@ class AppState: ObservableObject {
         }
     }
 
-    private func reportPlayedVoice() {
-        if let voiceID = speechService.lastPlayedEngineVoiceID {
-            finishStart(stage: "reply_played", effectiveVoiceID: voiceID)
-        } else {
-            finishStart(stage: "reply_voice_unconfirmed")
+    private func speakBernardReply(_ response: String) async {
+        let attempt = currentStart
+        await speechService.speak(response) { [weak self] voiceID in
+            guard let attempt, self?.currentStart?.id == attempt.id else { return }
+            attempt.report(.replyPlaybackStarted, effectiveVoiceID: voiceID)
         }
     }
 
-    private func finishStart(stage: String, effectiveVoiceID: String? = nil) {
+    private func reportPlayedVoice() {
+        if let voiceID = speechService.lastPlayedEngineVoiceID {
+            finishStart(stage: .replyPlayed, effectiveVoiceID: voiceID)
+        } else {
+            finishStart(stage: .replyVoiceUnconfirmed)
+        }
+    }
+
+    private func finishStart(stage: BernardActivationStage, effectiveVoiceID: String? = nil) {
         currentStart?.report(stage, effectiveVoiceID: effectiveVoiceID)
         currentStart = nil
     }

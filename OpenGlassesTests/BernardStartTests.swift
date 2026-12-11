@@ -117,15 +117,45 @@ final class BernardStartTests: XCTestCase {
     }
 
     func testActivationPayloadDropsContentAndDeviceName() throws {
-        let allowed = ["attemptId": "local-attempt", "stage": "failed:permissions", "appBuild": "39"]
+        let allowed = [
+            "attemptId": "local-attempt", "stage": "wake_failed", "reason": "permissions",
+            "activationSource": "meta_glasses", "sourceEvidence": "system_callback"
+        ]
         let extra = allowed.merging(["transcript": "private", "audio": "private", "portName": "private"]) { first, _ in first }
         let body = ErrorReporter.payload(
-            "private", source: "activation", level: "info", extra: extra, deviceName: "private"
+            "private", source: "activation", level: "info", extra: extra, deviceName: "private",
+            timestamp: Date(timeIntervalSince1970: 0.125)
         )
         XCTAssertEqual(body["message"] as? String, "Bernard activation")
-        XCTAssertEqual(body["extra"] as? [String: String], allowed)
-        XCTAssertNotNil(body["appBuild"])
+        XCTAssertEqual(body["timestamp"] as? String, "1970-01-01T00:00:00.125Z")
+        let build = try XCTUnwrap(body["appBuild"] as? String)
+        XCTAssertEqual(body["extra"] as? [String: String], allowed.merging(["appBuild": build]) { first, _ in first })
         XCTAssertNil(body["device"])
+    }
+
+    func testAllReportsSendCanonicalBuildInEngineProperties() throws {
+        let ordinary = ErrorReporter.payload("launch", source: "app", level: "debug", extra: [:], deviceName: nil)
+        let extended = ErrorReporter.payload(
+            "launch", source: "app", level: "debug", extra: ["appBuild": "override", "result": "ready"], deviceName: nil
+        )
+        let build = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
+        XCTAssertEqual(ordinary["appBuild"] as? String, build)
+        XCTAssertEqual(ordinary["extra"] as? [String: String], ["appBuild": build])
+        XCTAssertEqual(extended["extra"] as? [String: String], ["appBuild": build, "result": "ready"])
+    }
+
+    func testLaunchSourceEvidenceDoesNotClaimAnUnknownTrigger() {
+        XCTAssertEqual(BernardStartRoute.shortcut.activationSource, "unknown")
+        XCTAssertEqual(BernardStartRoute.shortcut.sourceEvidence, "unknown")
+        XCTAssertEqual(BernardStartRoute.siri.activationSource, "siri")
+        XCTAssertEqual(BernardStartRoute.actionButton.activationSource, "action_button")
+        XCTAssertEqual(BernardStartRoute.vocalShortcut.activationSource, "vocal_shortcut")
+        for route in [BernardStartRoute.siri, .actionButton, .vocalShortcut] {
+            XCTAssertEqual(route.sourceEvidence, "configured_shortcut")
+            XCTAssertTrue(route.usesRecordingIntent)
+        }
+        XCTAssertEqual(BernardStartRoute.meta.activationSource, "meta_glasses")
+        XCTAssertEqual(BernardStartRoute.meta.sourceEvidence, "system_callback")
     }
 
     func testDisabledAppStartRecordsFailureWithoutMicAndSignOutClearsIt() async {
@@ -133,8 +163,16 @@ final class BernardStartTests: XCTestCase {
         defer { BernardStartReceipt.save(saved) }
         let app = AppState()
         app.listeningEnabled = false
-        let failure = await app.startBernard(from: .shortcut)
+        let reporter = ErrorReporter.shared
+        reporter.resetTestCapture()
+        defer { reporter.resetTestCapture() }
+        let failure = await app.startBernard(from: .actionButton)
         XCTAssertEqual(failure, .disabled)
+        let events = reporter.testCapturedActivationFields
+        XCTAssertEqual(events.compactMap { $0["stage"] }, ["activation_started", "wake_failed"])
+        XCTAssertEqual(Set(events.compactMap { $0["attemptId"] }).count, 1)
+        XCTAssertEqual(events.last?["reason"], "disabled")
+        XCTAssertEqual(events.last?["activationSource"], "action_button")
         XCTAssertFalse(app.transcriptionService.isRecording)
         XCTAssertFalse(app.isListening)
         XCTAssertEqual(app.lastStart?.failure, .disabled)
@@ -161,23 +199,35 @@ final class BernardStartTests: XCTestCase {
     func testEngineVoiceIsConfirmedOnlyAfterUninterruptedPlayback() async throws {
         let service = TextToSpeechService()
         let data = Data("fixture".utf8)
-        try await service.playEngineReply(data, effectiveVoiceID: "voice-a") { _ in
+        try await service.playEngineReply(data, effectiveVoiceID: "voice-a", playback: { _ in
             XCTAssertNil(service.lastPlayedEngineVoiceID)
-        }
+        })
         XCTAssertEqual(service.lastPlayedEngineVoiceID, "voice-a")
         do {
-            try await service.playEngineReply(data, effectiveVoiceID: "voice-b") { _ in
+            try await service.playEngineReply(data, effectiveVoiceID: "voice-b", playback: { _ in
                 throw TTSError.audioPlaybackFailed
-            }
+            })
             XCTFail("Failed decoding must not count as playback")
         } catch TTSError.audioPlaybackFailed {}
         XCTAssertNil(service.lastPlayedEngineVoiceID)
         do {
-            try await service.playEngineReply(data, effectiveVoiceID: "voice-c") { _ in
+            try await service.playEngineReply(data, effectiveVoiceID: "voice-c", playback: { _ in
                 service.stopSpeaking()
-            }
+            })
             XCTFail("Interrupted playback must not count")
         } catch is CancellationError {}
         XCTAssertNil(service.lastPlayedEngineVoiceID)
+    }
+
+    func testUnplayableEngineAudioDoesNotReportPlaybackStart() async {
+        let service = TextToSpeechService()
+        do {
+            try await service.playEngineReply(Data(), effectiveVoiceID: "voice-a", onStarted: { _ in
+                XCTFail("An engine reply can only report start after the audio player starts")
+            })
+            XCTFail("An empty audio buffer cannot start playing")
+        } catch {
+            XCTAssertNil(service.lastPlayedEngineVoiceID)
+        }
     }
 }

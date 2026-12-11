@@ -10,6 +10,24 @@ Meta owns the wake phrase. The app no longer runs its old idle “Hey Bernard”
 
 Settings has a shared native Voice picker. It loads real available voices from Bernard, saves the choice on this device immediately and offers Undo. Each next voice request includes that choice. Bernard must confirm the effective voice before its returned audio is accepted. If the selected audio is unavailable, the app retains the text and announces in the app that it is using the device voice. It does not silently substitute the old phone-side ElevenLabs voice.
 
+## Reading activation diagnostics
+
+ForIT Glasses reports the installed bundle build on each transmitted client event.
+Activation events use a UTC client timestamp and a random attempt ID shared by
+the stages of one attempt. The start, microphone, failure and engine-playback
+stages contain fixed codes. A wake failure carries its app-observed reason.
+Playback start means the audio player accepted Bernard's engine audio for
+playback. Completion and the effective voice are separate evidence. Activation
+events omit utterances, audio, transcripts and device names.
+
+The built-in Siri phrase runs the Siri shortcut action. An Action Button
+assignment or an iPhone Vocal Shortcut can use its own named Bernard action
+in Shortcuts. Apple does not report how a reusable app action was launched.
+Diagnostics identify these named actions as configured shortcuts. Existing
+general-purpose Bernard shortcuts keep working and report an unknown trigger.
+Meta activation has separate evidence from the DAT launch callback. App
+diagnostics cannot count attempts that never reach the app.
+
 ## Engine contract and owner
 
 for-AI owns the engine implementation and publication; OpenGlasses owns the picker and saved selection. Existing API-key authentication remains in use. No provider key moves to the phone. The November 3 [engine publication readback](/home/runner/handoffs/OpenGlasses/ben-report-20261103/ENGINE-PUBLICATION-READBACK.json) confirms the voice contract is present in the successful normal v216 release source (`d9985328369ffe6801cd573b91306026044d83a3`), first included in v213. This is published-source evidence, not proof of the signed-in account catalogue, generated audio or a working physical voice choice.

@@ -3,16 +3,42 @@ import Foundation
 import UIKit
 
 enum BernardStartRoute: String, Codable {
-    case shortcut, lockScreen, meta, mic
+    case shortcut, siri, actionButton, vocalShortcut, lockScreen, meta, mic
 
-    var usesRecordingIntent: Bool { self == .shortcut || self == .lockScreen }
+    var usesRecordingIntent: Bool { self != .meta && self != .mic }
 
     var title: String {
         switch self {
         case .shortcut: "Shortcut"
+        case .siri: "Siri shortcut"
+        case .actionButton: "Action Button shortcut"
+        case .vocalShortcut: "Vocal Shortcut"
         case .lockScreen: "Lock Screen button"
         case .meta: "Hey Meta"
         case .mic: "Mic button"
+        }
+    }
+
+    var activationSource: String {
+        switch self {
+        case .shortcut: "unknown"
+        case .siri: "siri"
+        case .actionButton: "action_button"
+        case .vocalShortcut: "vocal_shortcut"
+        case .lockScreen: "lock_screen"
+        case .meta: "meta_glasses"
+        case .mic: "mic_button"
+        }
+    }
+
+    var sourceEvidence: String {
+        switch self {
+        case .shortcut: "unknown"
+        // iOS identifies the action that ran, but doesn't identify the
+        // launcher of an App Intent that can also run from Shortcuts.
+        case .siri, .actionButton, .vocalShortcut: "configured_shortcut"
+        case .meta: "system_callback"
+        case .lockScreen, .mic: "app_control"
         }
     }
 }
@@ -101,6 +127,30 @@ struct BernardStartReceipt: Codable {
     }
 }
 
+enum BernardActivationStage {
+    case activationStarted, alreadyRecording, micStarted, wakeFailed(BernardStartFailure)
+    case speechReceived, endedNoSpeech, cancelled, interrupted, goodbye
+    case replyPlaybackStarted, replyPlayed, replyVoiceUnconfirmed, replyFailed
+
+    var name: String {
+        switch self {
+        case .activationStarted: "activation_started"
+        case .alreadyRecording: "already_recording"
+        case .micStarted: "mic_started"
+        case .wakeFailed: "wake_failed"
+        case .speechReceived: "speech_received"
+        case .endedNoSpeech: "ended_no_speech"
+        case .cancelled: "cancelled"
+        case .interrupted: "interrupted"
+        case .goodbye: "goodbye"
+        case .replyPlaybackStarted: "reply_playback_started"
+        case .replyPlayed: "reply_played"
+        case .replyVoiceUnconfirmed: "reply_voice_unconfirmed"
+        case .replyFailed: "reply_failed"
+        }
+    }
+}
+
 @MainActor
 struct BernardStartAttempt {
     let route: BernardStartRoute
@@ -110,7 +160,7 @@ struct BernardStartAttempt {
         self.route = route
     }
 
-    func report(_ stage: String, effectiveVoiceID: String? = nil, retainDelivery: Bool = false) {
+    func report(_ stage: BernardActivationStage, effectiveVoiceID: String? = nil) {
         let application = UIApplication.shared
         let audioRoute = AVAudioSession.sharedInstance().currentRoute
         let appState: String = switch application.applicationState {
@@ -122,8 +172,9 @@ struct BernardStartAttempt {
         var fields = [
             "attemptId": id.uuidString,
             "route": route.rawValue,
-            "stage": stage,
-            "appBuild": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
+            "activationSource": route.activationSource,
+            "sourceEvidence": route.sourceEvidence,
+            "stage": stage.name,
             "appState": appState,
             // Protected data becoming unavailable proves a lock. The inverse
             // cannot establish that the screen is unlocked.
@@ -131,7 +182,8 @@ struct BernardStartAttempt {
             "input": audioRoute.inputs.first?.portType.rawValue ?? "none",
             "output": audioRoute.outputs.first?.portType.rawValue ?? "none"
         ]
+        if case let .wakeFailed(reason) = stage { fields["reason"] = reason.rawValue }
         if let effectiveVoiceID { fields["effectiveVoiceId"] = effectiveVoiceID }
-        ErrorReporter.shared.reportActivation(fields, retainDelivery: retainDelivery)
+        ErrorReporter.shared.reportActivation(fields)
     }
 }

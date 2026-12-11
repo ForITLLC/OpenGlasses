@@ -199,6 +199,9 @@ final class MetaVoiceInvocationService: ObservableObject {
     /// case Meta receives failure rather than a successful launch claim.
     func handleLaunch(_ launch: LaunchApp) async {
         guard handlingLaunch == nil, let onLaunch else {
+            let attempt = BernardStartAttempt(route: .meta)
+            attempt.report(.activationStarted)
+            attempt.report(.wakeFailed(handlingLaunch != nil ? .busy : .cancelled))
             _ = await launch.responseHandle.sendFailure(actionOutput: nil)
             return
         }
