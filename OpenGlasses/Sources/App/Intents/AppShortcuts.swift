@@ -133,7 +133,7 @@ struct LeadLookupIntent: AppIntent {
 struct DoloresShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
-            intent: SiriBernardIntent(),
+            intent: ActivateDoloresIntent(),
             phrases: ["Talk to \(.applicationName)", "Hey \(.applicationName)"],
             shortTitle: "Talk to Bernard",
             systemImageName: "waveform"

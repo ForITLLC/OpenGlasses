@@ -201,7 +201,7 @@ final class MetaVoiceInvocationService: ObservableObject {
         guard handlingLaunch == nil, let onLaunch else {
             let attempt = BernardStartAttempt(route: .meta)
             attempt.report(.activationStarted)
-            attempt.report(.wakeFailed(handlingLaunch != nil ? .busy : .cancelled))
+            attempt.report(.wakeFailed(handlingLaunch != nil ? .busy : .unavailable))
             _ = await launch.responseHandle.sendFailure(actionOutput: nil)
             return
         }

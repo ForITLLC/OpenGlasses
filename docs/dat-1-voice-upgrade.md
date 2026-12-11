@@ -20,13 +20,15 @@ Playback start means the audio player accepted Bernard's engine audio for
 playback. Completion and the effective voice are separate evidence. Activation
 events omit utterances, audio, transcripts and device names.
 
-The built-in Siri phrase runs the Siri shortcut action. An Action Button
-assignment or an iPhone Vocal Shortcut can use its own named Bernard action
-in Shortcuts. Apple does not report how a reusable app action was launched.
-Diagnostics identify these named actions as configured shortcuts. Existing
-general-purpose Bernard shortcuts keep working and report an unknown trigger.
-Meta activation has separate evidence from the DAT launch callback. App
-diagnostics cannot count attempts that never reach the app.
+The built-in Talk to Bernard app shortcut works from multiple iOS entry points
+and reports an unknown trigger. A personal shortcut invoked with Siri, an
+Action Button assignment or an iPhone Vocal Shortcut can use the corresponding
+named Bernard action in Shortcuts. Apple does not report how a reusable app
+action was launched. Diagnostics identify these named actions as configured
+shortcuts. Existing general-purpose Bernard shortcuts also report unknown.
+Meta activation has separate evidence from the DAT launch callback. Starts
+that join an already-running startup share its event sequence. Attempts
+that never reach the app are outside this telemetry.
 
 ## Engine contract and owner
 

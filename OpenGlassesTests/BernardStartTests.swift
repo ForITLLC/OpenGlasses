@@ -188,11 +188,17 @@ final class BernardStartTests: XCTestCase {
         BernardStartReceipt.save(receipt)
         let app = AppState()
         app.transcriptionService.isRecording = true
+        let reporter = ErrorReporter.shared
+        reporter.resetTestCapture()
+        defer { reporter.resetTestCapture() }
         let result = await app.startBernard(from: .shortcut)
         XCTAssertNil(result)
         XCTAssertTrue(app.transcriptionService.isRecording)
         XCTAssertEqual(app.lastStart?.route, .mic)
         XCTAssertEqual(BernardStartReceipt.load()?.date, receipt.date)
+        let events = reporter.testCapturedActivationFields
+        XCTAssertEqual(events.compactMap { $0["stage"] }, ["activation_started", "already_recording"])
+        XCTAssertEqual(events.last?["activationSource"], "unknown")
         app.transcriptionService.isRecording = false
     }
 

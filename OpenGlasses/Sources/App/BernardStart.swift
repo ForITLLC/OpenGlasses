@@ -44,7 +44,7 @@ enum BernardStartRoute: String, Codable {
 }
 
 enum BernardStartFailure: String, Codable, LocalizedError, Sendable {
-    case disabled, protectedData, signIn, permissions, activity, busy, microphone, cancelled
+    case disabled, protectedData, signIn, permissions, activity, busy, microphone, cancelled, unavailable
 
     var errorDescription: String? {
         switch self {
@@ -56,13 +56,14 @@ enum BernardStartFailure: String, Codable, LocalizedError, Sendable {
         case .busy: "Bernard is already working on your request."
         case .microphone: "The microphone could not start."
         case .cancelled: "The start was cancelled."
+        case .unavailable: "Bernard is unavailable for this launch."
         }
     }
 
     var canContinueInForeground: Bool {
         switch self {
         case .protectedData, .signIn, .permissions, .activity, .microphone: true
-        case .disabled, .busy, .cancelled: false
+        case .disabled, .busy, .cancelled, .unavailable: false
         }
     }
 

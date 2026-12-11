@@ -228,7 +228,7 @@ class AppState: ObservableObject {
     private func stopListeningSession() {
         activationGeneration = UUID()
         starts.cancel()
-        currentStart = nil
+        finishStart(stage: .cancelled)
         metaVoiceService.stop()
         llmService.cancelPendingRequest()
         cameraService.cancelPendingCapture()
