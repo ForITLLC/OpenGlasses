@@ -9,14 +9,24 @@ boot attempt as part of this correction. Neither phone needs erasing or remappin
 A simulator check does not require another app release; the build 35 release
 evidence remains tied to source `7e19f3f2175067aa8b3f0d6aa9fa7503b9bd480b`.
 
-The Forgejo workflow `.forgejo/workflows/forit-macos-simulator.yml` runs
-when the workflow changes on protected main or by manual dispatch on main.
-The isolated Mini runner acquires the whole-job slot and uses
-`/Users/Shared/ci-sim/ci-sim-lane.sh --lane OpenGlasses`. It checks ownership,
-waits for boot readiness, records state and attempts shutdown of A86 even
-on failure. Inspect the run log and final device list before retrying.
-The job allows 90 minutes including admission and cleanup, with a 20-minute
-first-boot allowance. A Booted state alone does not establish readiness.
+## Isolated runner check
+
+The Forgejo workflow `.forgejo/workflows/forit-macos-simulator.yml` checks the
+workflow contract and compiles the shared Live Activity model against the iPhone
+Simulator SDK. It accepts manual runs on main and selected main changes. The
+runner account has a separate device set. A green SDK check says nothing about
+the boot state of either existing phone.
+
+## Working phone check
+
+Only the operator's protected-main mini-build route may run
+`Scripts/mini-simulator.sh` in the device owner's account. Keep this check
+held until for-dev registers the OpenGlasses simulator route. It uses the
+OpenGlasses lane gate to verify A86 ownership and wait for readiness, then
+records state and attempts shutdown even after boot failure. Read the
+launcher log and final device list before retrying. The script requests a
+20-minute first-boot allowance. Queue admission is separate. A Booted
+state alone does not establish readiness.
 
 ## Release custody
 

@@ -1,4 +1,4 @@
-name: ForIT Mini simulator
+name: OpenGlasses unsigned simulator SDK
 
 on:
   workflow_dispatch:
@@ -6,6 +6,8 @@ on:
     branches: [main]
     paths:
       - .forgejo/workflows/forit-macos-simulator.yml
+      - OpenGlasses/Sources/Models/GlassesActivityAttributes.swift
+      - Scripts/test_mini_workflow.py
 
 permissions:
   contents: read
@@ -14,31 +16,24 @@ jobs:
   simulator:
     if: github.ref == 'refs/heads/main'
     runs-on: mini
-    timeout-minutes: 90
+    timeout-minutes: 15
     steps:
-      - name: Check the working OpenGlasses phone
-        id: ownership
-        shell: bash
-        run: /Users/Shared/ci-sim/ci-sim-lane.sh --lane OpenGlasses check A86BCF14-B009-4600-BB0B-B96341D39170
-      - name: Boot the working OpenGlasses phone
-        shell: bash
-        env:
-          CI_SIM_LANE_LIMIT_FIRSTBOOT: 1200
-        run: |
-          /Users/Shared/ci-sim/ci-sim-lane.sh --lane OpenGlasses boot A86BCF14-B009-4600-BB0B-B96341D39170
-      - name: Record the boot result
-        if: always() && steps.ownership.outcome == 'success'
+      - uses: https://code.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify exact source and workflow isolation
         shell: bash
         run: |
-          /Users/Shared/ci-sim/ci-sim-lane.sh --lane OpenGlasses device iPhone
-          /Users/Shared/ci-sim/ci-sim-lane.sh --lane OpenGlasses list
-      - name: Shut down the working OpenGlasses phone
-        if: always() && steps.ownership.outcome == 'success'
-        shell: bash
-        run: /Users/Shared/ci-sim/ci-sim-lane.sh --lane OpenGlasses simctl shutdown A86BCF14-B009-4600-BB0B-B96341D39170
-      - name: Record the final OpenGlasses device state
-        if: always() && steps.ownership.outcome == 'success'
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B -m unittest discover -s Scripts -p test_mini_workflow.py
+      - name: Compile the shared Live Activity model for iPhone Simulator
         shell: bash
         run: |
-          /Users/Shared/ci-sim/ci-sim-lane.sh --lane OpenGlasses device iPhone
-          /Users/Shared/ci-sim/ci-sim-lane.sh --lane OpenGlasses list
+          set -euo pipefail
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          xcrun --sdk iphonesimulator swiftc -sdk "$sdk" \
+            -target arm64-apple-ios18.0-simulator -parse-as-library \
+            -c OpenGlasses/Sources/Models/GlassesActivityAttributes.swift \
+            -o "$RUNNER_TEMP/GlassesActivityAttributes.o"
+          test -s "$RUNNER_TEMP/GlassesActivityAttributes.o"
