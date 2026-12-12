@@ -2,35 +2,48 @@ name: ForIT Mini simulator
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .forgejo/workflows/forit-macos-simulator.yml
 
 permissions:
   contents: read
 
 jobs:
   simulator:
-    runs-on: [self-hosted, macOS, ARM64, mini]
+    if: github.ref == 'refs/heads/main'
+    runs-on: mini
     timeout-minutes: 90
     steps:
+      - name: Mini whole-job slot
+        run: /usr/local/libexec/forit-mini-slot acquire
+      - name: Check the working OpenGlasses phone
+        id: ownership
+        shell: bash
+        run: /Users/Shared/ci-sim/ci-sim-lane.sh --lane OpenGlasses check A86BCF14-B009-4600-BB0B-B96341D39170
       - name: Boot the working OpenGlasses phone
         shell: bash
         env:
           CI_SIM_LANE_LIMIT_FIRSTBOOT: 1200
         run: |
-          /Users/Shared/ci-sim/ci-sim-lane.sh --lane OpenGlasses check A86BCF14-B009-4600-BB0B-B96341D39170
           /Users/Shared/ci-sim/ci-sim-lane.sh --lane OpenGlasses boot A86BCF14-B009-4600-BB0B-B96341D39170
       - name: Record the boot result
-        if: always()
+        if: always() && steps.ownership.outcome == 'success'
         shell: bash
         run: |
           /Users/Shared/ci-sim/ci-sim-lane.sh --lane OpenGlasses device iPhone
           /Users/Shared/ci-sim/ci-sim-lane.sh --lane OpenGlasses list
       - name: Shut down the working OpenGlasses phone
-        if: always()
+        if: always() && steps.ownership.outcome == 'success'
         shell: bash
         run: /Users/Shared/ci-sim/ci-sim-lane.sh --lane OpenGlasses simctl shutdown A86BCF14-B009-4600-BB0B-B96341D39170
       - name: Record the final OpenGlasses device state
-        if: always()
+        if: always() && steps.ownership.outcome == 'success'
         shell: bash
         run: |
           /Users/Shared/ci-sim/ci-sim-lane.sh --lane OpenGlasses device iPhone
           /Users/Shared/ci-sim/ci-sim-lane.sh --lane OpenGlasses list
+      - name: Release Mini slot
+        if: always()
+        run: /usr/local/libexec/forit-mini-slot release
