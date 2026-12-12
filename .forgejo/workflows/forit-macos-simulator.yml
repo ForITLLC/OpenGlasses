@@ -1,0 +1,39 @@
+name: OpenGlasses unsigned simulator SDK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .forgejo/workflows/forit-macos-simulator.yml
+      - OpenGlasses/Sources/Models/GlassesActivityAttributes.swift
+      - Scripts/test_mini_workflow.py
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    if: github.ref == 'refs/heads/main'
+    runs-on: mini
+    timeout-minutes: 15
+    steps:
+      - uses: https://code.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify exact source and workflow isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B -m unittest discover -s Scripts -p test_mini_workflow.py
+      - name: Compile the shared Live Activity model for iPhone Simulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          xcrun --sdk iphonesimulator swiftc -sdk "$sdk" \
+            -target arm64-apple-ios18.0-simulator -parse-as-library \
+            -c OpenGlasses/Sources/Models/GlassesActivityAttributes.swift \
+            -o "$RUNNER_TEMP/GlassesActivityAttributes.o"
+          test -s "$RUNNER_TEMP/GlassesActivityAttributes.o"

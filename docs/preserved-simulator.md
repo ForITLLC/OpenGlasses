@@ -9,39 +9,32 @@ boot attempt as part of this correction. Neither phone needs erasing or remappin
 A simulator check does not require another app release; the build 35 release
 evidence remains tied to source `7e19f3f2175067aa8b3f0d6aa9fa7503b9bd480b`.
 
-Dispatch's November 3 instruction routes manual checks through the repository's
-Mini runner with `forit-build-submit`. The manual workflow
-`.github/workflows/forit-macos-simulator.yml` now uses the installed
-`/Users/Shared/ci-sim/ci-sim-lane.sh --lane OpenGlasses` helper with the working
-phone's exact A86 identifier. The helper checks ownership, obtains normal boot
-admission and waits for boot readiness. The workflow records the boot result,
-always attempts to shut down that same working phone, then records the final
-primary mapping and the lane's device list, including on failure. Runner logs
-are the evidence of an attempt; this workflow edit is not proof of a successful
-working-phone check.
+## Isolated runner check
 
-The job allows 90 minutes for normal admission, first-boot migration and
-cleanup. The caller's first-boot allowance is 20 minutes; the installed gate
-keeps its own limits. These budgets do not guarantee migration succeeds. If
-shutdown returns an error because the phone was already shut down, use the
-final device list to establish its state; do not treat a failed boot as success.
+The Forgejo workflow `.forgejo/workflows/forit-macos-simulator.yml` checks the
+workflow contract and compiles the shared Live Activity model against the iPhone
+Simulator SDK. It accepts manual runs on main and selected main changes. The
+runner account has a separate device set. A green SDK check says nothing about
+the boot state of either existing phone.
 
-The route requires a repository-eligible Mini runner qualified by for-dev and
-the manual workflow registered on the default branch. A feature branch
-containing a new manual workflow alone does not satisfy GitHub's
-[default-branch requirement](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
-For a future authorized working-phone check, once both prerequisites are met,
-submit exactly one run from `main`:
+## Working phone check
 
-```sh
-forit-build-submit --apple --repo ForITLLC/OpenGlasses \
-  --ref main \
-  --workflow forit-macos-simulator.yml --wait --timeout 5400
-```
+Only the operator's protected-main mini-build route may run
+`Scripts/mini-simulator.sh` in the device owner's account. Keep this check
+held until for-dev registers the OpenGlasses simulator route. It uses the
+OpenGlasses lane gate to verify A86 ownership and wait for readiness, then
+records state and attempts shutdown even after boot failure. Read the
+launcher log and final device list before retrying. The script requests a
+20-minute first-boot allowance. Queue admission is separate. A Booted
+state alone does not establish readiness.
 
-If submission or monitoring fails, read the existing run's status and logs
-before retrying. Do not substitute a direct SSH boot, another product's runner
-or a GitHub-hosted Mac. The App Store review workflow is unrelated to this task.
+## Release custody
+
+The former `submit-for-review.yml` is retired. The release operator uses
+the protected-main mini-build route `OpenGlasses / ios` at the accepted SHA
+for build and TestFlight delivery. App Store review submission is a separate
+operator action at the next authorized release. The TestFlight script does
+not submit for review. Forgejo receives no signing or App Store credentials.
 
 ## Completed original-phone attempt
 
